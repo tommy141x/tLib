@@ -10,8 +10,7 @@
 //
 // Not an exported router: `Router.onRequest` takes Node's `IncomingMessage`/`ServerResponse` and
 // `proxyRequest` streams into a socket, neither of which exists in Lua, so a shim would be a
-// second implementation that drifts. This duplicates routing decisions only, and
-// `ingress.test.ts` holds it to the answers `router.test.ts` asserts.
+// second implementation that drifts. `ingress.test.ts` holds this to `router.test.ts`'s answers.
 
 import { badGatewayPage, notFoundPage, renderError, renderIndex } from "./hub";
 import { forwardPath, normalizePath, samePath } from "./paths";
@@ -69,11 +68,10 @@ function redirect(status: number, location: string): InlineResponse {
  * `target` is the path as FXServer gave it, query string included. `serverName` is passed in so
  * this stays free of FiveM globals, as `router.ts` does.
  *
- * `owner` is the resource whose door this is and decides what it can reach. FXServer routes by
- * resource name, so `/tRadio/dispatch/` can only be answered by tRadio: a mount is reachable
- * under its owner's name and nowhere else. tLib's own door therefore serves the hub and nothing
- * else — `/tLib/dispatch/` is a 404 by design, because the one URL for that app is
- * `/tRadio/dispatch/`. `null` is the listener, one door for everything on the router's flat paths.
+ * `owner` is the resource whose door this is and decides what it can reach: FXServer routes by
+ * resource name, so a mount is reachable under its owner's name and nowhere else, and tLib's own
+ * door therefore serves the hub and nothing else (`/tLib/dispatch/` is a 404 by design, the one
+ * URL being `/tRadio/dispatch/`). `null` is the listener, one door for the router's flat paths.
  */
 export function resolveIngress(
   method: string,
@@ -82,13 +80,8 @@ export function resolveIngress(
   basePath = "",
   owner: string | null = null,
   /**
-   * Whether a resource can answer anything on the FiveM server port, i.e. whether it loads
-   * this door. Supplied by `bridge.ts`, which holds the metadata readers; absent only in
-   * `ingress.test.ts`, where the cross-resource hub is not what is under test.
-   *
-   * This is the ONE thing that stops the hub advertising a route that is not mounted. Every
-   * other card on this page is served by the door it is rendered on, so it exists by
-   * construction; a cross-resource card is served by somebody else's door and may not.
+   * Whether a resource loads this door: the one thing that stops the hub advertising a
+   * route that is not mounted. Supplied by `bridge.ts`, which holds the metadata readers.
    */
   ownsDoor: (resource: string) => boolean = () => true
 ): IngressResolution {
@@ -147,11 +140,9 @@ export function resolveIngress(
       return only;
     }
     // tLib's own door registers no proxy mount, so it falls here and becomes the hub for
-    // the whole server: every other resource's mounts, each card linking to the owner's
-    // own door. That door is a file the owner has to load, and a resource that never
-    // loaded it is routed by FXServer before any code runs — so the card rendered
-    // confidently and the link answered FXServer's own bare `Not found.` A customer
-    // screenshotted "2 destinations available" and two 404s at the same origin.
+    // the whole server, each card linking to the OWNER's door — a file the owner has to
+    // load. Without it FXServer routes the link before any code runs and answers its own
+    // bare `Not found.`: a customer screenshotted "2 destinations available" and two 404s.
     const page =
       destinations.length === 0
         ? inline(

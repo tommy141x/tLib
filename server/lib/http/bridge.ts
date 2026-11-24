@@ -64,18 +64,10 @@ const INGRESS_DOOR_KEYS = ["server_script", "shared_script"] as const;
  * working-looking card, and every link to it answers FXServer's own bare `Not found.` —
  * which names nothing and cannot be traced back to the mount.
  *
- * Read from the engine's parsed metadata rather than by matching on fxmanifest.lua: a
- * regex over a manifest also matches the same text inside a comment, and these are the
- * entries FXServer actually loaded.
- *
- * THREE ANSWERS, NOT TWO, because the two callers want opposite things from a don't-know
- * and a boolean would have to pick one of them silently:
- *
- *  * `RegisterWebApp` REFUSES a mount on this, so it acts only on "missing" — a refusal
- *    that cries wolf takes a working panel away.
- *  * the hub LISTS a card on this, so it acts only on "loaded" — a card whose link
- *    answers FXServer's bare `Not found.` is worse than no card, and an unlisted app
- *    still has its direct URL, which is what the empty hub already says.
+ * THREE ANSWERS, NOT TWO: the two callers want opposite things from a don't-know, and a
+ * boolean had to pick one of them silently. `RegisterWebApp` REFUSES a mount on this, so
+ * it acts only on "missing"; the hub LISTS a card on this, so it acts only on "loaded" —
+ * an unlisted app still has its direct URL, which is what the empty hub already says.
  *
  * Exported for `bridge.test.ts`: the alternative is asserting on a log line through two
  * layers of injected fakes, which tests the message rather than the decision.
@@ -159,17 +151,11 @@ export function registerBridge(
   runtime.exports("GetHttpStatus", () => status());
 
   /**
-   * Whether `resource` can answer anything on the FiveM server port, for the hub's
-   * cross-resource card list.
-   *
-   * Asked at RENDER time and not cached. The registration-time refusal below cannot
-   * stand in for it: a mount may be registered while tLib's own listener is the door and
-   * still be listed by the hub after that listener fails, and a resource can be restarted
-   * under a changed manifest without tLib being restarted. The hub reads the registry, so
-   * the registry's answer has to be checked where the card is drawn.
-   *
-   * No readers means no answer, and the hub treats that as not listed — see
-   * `ingressDoorState`.
+   * Whether `resource` can answer on the FiveM server port, for the hub's cross-resource
+   * card list. Asked at RENDER time and not cached: the registration-time refusal below
+   * cannot stand in for it, since a mount taken while tLib's own listener was the door is
+   * still listed after that listener fails, and a resource restarts under a changed
+   * manifest without tLib restarting.
    */
   const ownsDoor = (resource: string): boolean =>
     runtime.countMetadata !== undefined &&
