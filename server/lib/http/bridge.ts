@@ -43,8 +43,8 @@ import {
   fGetNumResourceMetadata,
   fGetResourceMetadata,
 } from "./fivem";
-import { resolveIngress } from "./ingress";
 import type { Log } from "./proxy";
+import { resolveIngress } from "./ingress";
 import { ingressPath, list, type Mount, register, unregisterResource } from "./registry";
 import type { HttpStatus } from "./status";
 
@@ -68,27 +68,34 @@ const INGRESS_DOOR_KEYS = ["server_script", "shared_script"] as const;
  * regex over a manifest also matches the same text inside a comment, and these are the
  * entries FXServer actually loaded.
  *
- * FAILS OPEN. Any error, or a runtime that cannot answer, returns true — a diagnostic
- * that cries wolf on a healthy server is worse than one that stays quiet, and this one's
- * whole job is to be believed when it fires.
+ * THREE ANSWERS, NOT TWO, because the two callers want opposite things from a don't-know
+ * and a boolean would have to pick one of them silently:
+ *
+ *  * `RegisterWebApp` REFUSES a mount on this, so it acts only on "missing" — a refusal
+ *    that cries wolf takes a working panel away.
+ *  * the hub LISTS a card on this, so it acts only on "loaded" — a card whose link
+ *    answers FXServer's bare `Not found.` is worse than no card, and an unlisted app
+ *    still has its direct URL, which is what the empty hub already says.
  *
  * Exported for `bridge.test.ts`: the alternative is asserting on a log line through two
  * layers of injected fakes, which tests the message rather than the decision.
  */
-export function loadsIngressDoor(
+export type IngressDoorState = "loaded" | "missing" | "unknown";
+
+export function ingressDoorState(
   resource: string,
   countMetadata: (resource: string, key: string) => number,
   readMetadata: (resource: string, key: string, index: number) => string | null
-): boolean {
+): IngressDoorState {
   let scanned = 0; // across BOTH keys: a zero on one is an answer, not an absent runtime
   for (const key of INGRESS_DOOR_KEYS) {
     let count: number;
     try {
       count = countMetadata(resource, key);
     } catch {
-      return true;
+      return "unknown";
     }
-    if (!Number.isInteger(count) || count < 0) return true;
+    if (!Number.isInteger(count) || count < 0) return "unknown";
     if (count === 0) continue;
     scanned += count;
     for (let i = 0; i < count; i++) {
@@ -96,18 +103,14 @@ export function loadsIngressDoor(
       try {
         entry = readMetadata(resource, key, i);
       } catch {
-        return true;
+        return "unknown";
       }
-      if (typeof entry !== "string") return true;
+      if (typeof entry !== "string") return "unknown";
       // `@tLib/...` as written, any separator, any casing of the resource name.
-      if (
-        typeof entry === "string" &&
-        entry.replace(/\\/g, "/").toLowerCase().endsWith(INGRESS_DOOR_SUFFIX)
-      )
-        return true;
+      if (entry.replace(/\\/g, "/").toLowerCase().endsWith(INGRESS_DOOR_SUFFIX)) return "loaded";
     }
   }
-  return scanned === 0;
+  return scanned === 0 ? "unknown" : "missing";
 }
 
 /**
@@ -155,6 +158,24 @@ export function registerBridge(
       : `${base}${mount.mount}`;
   runtime.exports("GetHttpStatus", () => status());
 
+  /**
+   * Whether `resource` can answer anything on the FiveM server port, for the hub's
+   * cross-resource card list.
+   *
+   * Asked at RENDER time and not cached. The registration-time refusal below cannot
+   * stand in for it: a mount may be registered while tLib's own listener is the door and
+   * still be listed by the hub after that listener fails, and a resource can be restarted
+   * under a changed manifest without tLib being restarted. The hub reads the registry, so
+   * the registry's answer has to be checked where the card is drawn.
+   *
+   * No readers means no answer, and the hub treats that as not listed — see
+   * `ingressDoorState`.
+   */
+  const ownsDoor = (resource: string): boolean =>
+    runtime.countMetadata !== undefined &&
+    runtime.readMetadata !== undefined &&
+    ingressDoorState(resource, runtime.countMetadata, runtime.readMetadata) === "loaded";
+
   // The FXServer-port ingress asks what to do with a path; sv_http_ingress.lua performs it. It
   // cannot ask over HTTP — that crashes the server, see ingress.ts — so the answer is a value.
   //
@@ -185,7 +206,8 @@ export function registerBridge(
         String(target ?? "/"),
         String(serverName ?? ""),
         String(basePath ?? ""),
-        typeof owner === "string" && owner !== "" ? owner : null
+        typeof owner === "string" && owner !== "" ? owner : null,
+        ownsDoor
       );
     }
   );
@@ -256,7 +278,7 @@ export function registerBridge(
     if (
       runtime.countMetadata !== undefined &&
       runtime.readMetadata !== undefined &&
-      !loadsIngressDoor(caller, runtime.countMetadata, runtime.readMetadata)
+      ingressDoorState(caller, runtime.countMetadata, runtime.readMetadata) === "missing"
     ) {
       const error =
         `${caller} does not load tLib's ingress door, so '${mount}' cannot be served on the ` +

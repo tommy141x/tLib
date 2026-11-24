@@ -132,6 +132,38 @@ describe("the base path is applied to everything a client follows", () => {
     expect(html).not.toContain('href="/cad/"');
   });
 
+  // kaiden-b's hub rendered "2 destinations available" and both links answered FXServer's
+  // own bare `Not found.` at the same origin. The cards are the only thing on this page
+  // served by somebody else's door, and a resource that never loaded the door is routed by
+  // FXServer before any code of ours runs — so the card has to be withheld where it is
+  // drawn, not only where the mount was taken.
+  test("the hub omits a destination whose owner cannot answer on this port", () => {
+    register(proxyMount());
+    register(foreignMount({ title: "CAD" }));
+    const r = resolveIngress(
+      "GET",
+      "/",
+      "Test Server",
+      "/tLib",
+      "tLib",
+      (resource) => resource === "tRadio"
+    );
+    const html = r.kind === "inline" ? r.body : "";
+    expect(html).toContain('href="/tRadio/"');
+    expect(html).not.toContain('href="/tCAD/cad/"');
+    expect(html).not.toContain("CAD");
+    expect(html).toContain("1 destination available");
+  });
+
+  test("a hub with nothing it can vouch for says so rather than listing 404s", () => {
+    register(proxyMount());
+    register(foreignMount({ title: "CAD" }));
+    const r = resolveIngress("GET", "/", "Test Server", "/tLib", "tLib", () => false);
+    const html = r.kind === "inline" ? r.body : "";
+    expect(html).toContain("No destinations are listed on this hub");
+    expect(html).not.toContain('href="/tRadio/"');
+  });
+
   test("an empty base path leaves paths untouched, which is the listener's case", () => {
     register(proxyMount());
     const r = resolveIngress("GET", "/", "Test Server", "");

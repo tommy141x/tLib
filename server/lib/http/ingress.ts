@@ -80,7 +80,17 @@ export function resolveIngress(
   target: string,
   serverName: string,
   basePath = "",
-  owner: string | null = null
+  owner: string | null = null,
+  /**
+   * Whether a resource can answer anything on the FiveM server port, i.e. whether it loads
+   * this door. Supplied by `bridge.ts`, which holds the metadata readers; absent only in
+   * `ingress.test.ts`, where the cross-resource hub is not what is under test.
+   *
+   * This is the ONE thing that stops the hub advertising a route that is not mounted. Every
+   * other card on this page is served by the door it is rendered on, so it exists by
+   * construction; a cross-resource card is served by somebody else's door and may not.
+   */
+  ownsDoor: (resource: string) => boolean = () => true
 ): IngressResolution {
   // Registry paths are absolute from the ROUTER's root; this door is mounted at `/<resource>`, and
   // a path that skips the prefix 404s from FXServer. Measured: the single-destination hub redirect
@@ -136,9 +146,24 @@ export function resolveIngress(
       only.headers["Cache-Control"] = "no-store";
       return only;
     }
+    // tLib's own door registers no proxy mount, so it falls here and becomes the hub for
+    // the whole server: every other resource's mounts, each card linking to the owner's
+    // own door. That door is a file the owner has to load, and a resource that never
+    // loaded it is routed by FXServer before any code runs — so the card rendered
+    // confidently and the link answered FXServer's own bare `Not found.` A customer
+    // screenshotted "2 destinations available" and two 404s at the same origin.
     const page =
       destinations.length === 0
-        ? inline(200, renderIndex(list(), serverName, "", true), HTML)
+        ? inline(
+            200,
+            renderIndex(
+              list().filter((m) => ownsDoor(m.resourceName)),
+              serverName,
+              "",
+              true
+            ),
+            HTML
+          )
         : inline(200, renderIndex(reachable, serverName, basePath), HTML);
     // Visibility changes on a resource restart, so none of this may be cached.
     page.headers["Cache-Control"] = "no-store";
