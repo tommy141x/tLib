@@ -35,6 +35,25 @@ function renderCard(m: HubDestination): string {
 <span class="chev" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span></a></li>`;
 }
 
+/**
+ * `tLib 1.2 · build 20261124-ab12cd34`, in the footer of every page this file renders.
+ *
+ * Two different v1.1 artefacts were published under one version string, so no customer
+ * could be asked which build they held and no fix could be pointed at anything. The build
+ * id already existed and was already stamped — it was only ever shown on the server
+ * console, which is not what a customer screenshots. The hub and its error pages are, so
+ * the identity goes where the fault is visible.
+ *
+ * Set once by `index.ts`, the only file here that may read resource metadata; this module
+ * stays free of FiveM globals, which is what lets `router.test.ts` stand a real listener up.
+ * The wordmark alone is the honest default: a source checkout has no build id.
+ */
+let identity = "tLib";
+
+export function setHubIdentity(value: string): void {
+  identity = value.trim() || "tLib";
+}
+
 export function escapeHtml(s: string): string {
   return s
     .replace(/&/g, "&amp;")
@@ -129,7 +148,7 @@ Resources may still be available at their direct URLs.</div>`
 <p class="sub">${destinations.length} ${destinations.length === 1 ? "destination" : "destinations"} available</p>
 <ul>${destinations.map(renderCard).join("")}</ul>`;
 
-  return SHELL(serverName, `${body}<footer>tLib</footer>`);
+  return SHELL(serverName, `${body}<footer>${escapeHtml(identity)}</footer>`);
 }
 
 /** 404 for no mount, 502 for a dead upstream. */
@@ -138,7 +157,7 @@ export function renderError(code: number, title: string, detail: string): string
     `${code} ${title}`,
     `<p class="err">${code}</p><h1>${escapeHtml(title)}</h1>
 <p class="sub">${detail}</p>
-<footer><a href="/">&larr; Back to the hub</a></footer>`
+<footer><a href="/">&larr; Back to the hub</a> &middot; ${escapeHtml(identity)}</footer>`
   );
 }
 

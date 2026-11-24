@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { badGatewayPage, escapeHtml, notFoundPage, renderError, renderIndex } from "./hub";
+import {
+  badGatewayPage,
+  escapeHtml,
+  notFoundPage,
+  renderError,
+  renderIndex,
+  setHubIdentity,
+} from "./hub";
 import { clear, type Mount, register } from "./registry";
 
 const app = (over: Partial<Mount> = {}): Mount =>
@@ -150,8 +157,47 @@ describe("the hub carries no diagnostics surface", () => {
     const html = renderIndex([app(), app({ mount: "/db", id: "db", title: "Database" })], "305 RP");
     console.log(html);
     expect(html).toContain("2 destinations available");
-    expect(html.indexOf("</ul>")).toBeLessThan(html.indexOf("<footer>tLib</footer>"));
+    expect(html.indexOf("</ul>")).toBeLessThan(html.indexOf("<footer>"));
     // Nothing between the card list and the footer.
     expect(html).toContain("</ul><footer>tLib</footer>");
+  });
+});
+
+// Two different v1.1 artefacts were published under one version string, so nobody could
+// be asked which build they held. The build id existed and was stamped; it was shown only
+// on the server console, and a customer screenshots the page, not the console.
+describe("every page says which build rendered it", () => {
+  afterEach(() => setHubIdentity("tLib"));
+
+  test("the index footer carries the version and the build id", () => {
+    setHubIdentity("tLib · 1.2 · build 20261124-ab12cd34 (3f9c1a2)");
+    const html = renderIndex([app()], "305 RP");
+    expect(html).toContain("1.2");
+    expect(html).toContain("20261124-ab12cd34");
+    expect(html).toContain("3f9c1a2");
+  });
+
+  test("an empty hub and both error pages carry it too — they are what gets screenshotted", () => {
+    setHubIdentity("tLib 1.2 build 20261124-ab12cd34");
+    for (const html of [
+      renderIndex([], "305 RP"),
+      notFoundPage("/nope"),
+      badGatewayPage(app()),
+      renderError(503, "Nope", "detail"),
+    ]) {
+      expect(html).toContain("20261124-ab12cd34");
+    }
+  });
+
+  test("a source checkout prints the wordmark alone rather than a blank or a lie", () => {
+    setHubIdentity("   ");
+    expect(renderIndex([app()], "305 RP")).toContain("<footer>tLib</footer>");
+  });
+
+  test("the identity is escaped: it is interpolated into markup like every other value", () => {
+    setHubIdentity('tLib <img src=x onerror="bad">');
+    const html = renderIndex([app()], "305 RP");
+    expect(html).not.toContain("<img");
+    expect(html).toContain("&lt;img");
   });
 });
