@@ -80,8 +80,8 @@ export function resolveIngress(
   basePath = "",
   owner: string | null = null,
   /**
-   * Whether a resource loads this door: the one thing that stops the hub advertising a
-   * route that is not mounted. Supplied by `bridge.ts`, which holds the metadata readers.
+   * Whether a resource may be listed — what stops the hub advertising an unmounted route.
+   * False means PROVEN not to load this door: see `ownsDoor` in `bridge.ts`.
    */
   ownsDoor: (resource: string) => boolean = () => true
 ): IngressResolution {

@@ -64,10 +64,10 @@ const INGRESS_DOOR_KEYS = ["server_script", "shared_script"] as const;
  * working-looking card, and every link to it answers FXServer's own bare `Not found.` —
  * which names nothing and cannot be traced back to the mount.
  *
- * THREE ANSWERS, NOT TWO: the two callers want opposite things from a don't-know, and a
- * boolean had to pick one of them silently. `RegisterWebApp` REFUSES a mount on this, so
- * it acts only on "missing"; the hub LISTS a card on this, so it acts only on "loaded" —
- * an unlisted app still has its direct URL, which is what the empty hub already says.
+ * THREE ANSWERS, NOT TWO: a don't-know must cost nobody anything, and a boolean could not
+ * say it. Both callers act on "missing" alone — `RegisterWebApp` refuses the mount, the hub
+ * withholds the card. A card that may 404 is the pre-LIB-01 behaviour; a hub emptied by a
+ * metadata read that threw is a new failure, and the louder one.
  *
  * Exported for `bridge.test.ts`: the alternative is asserting on a log line through two
  * layers of injected fakes, which tests the message rather than the decision.
@@ -156,11 +156,15 @@ export function registerBridge(
    * cannot stand in for it, since a mount taken while tLib's own listener was the door is
    * still listed after that listener fails, and a resource restarts under a changed
    * manifest without tLib restarting.
+   * Withholds on a PROVEN "missing" only. An `&&` over the optional readers, and `=== "loaded"`
+   * on the "unknown" a bad metadata read produces, both answered false for EVERY resource: one
+   * unanswerable runtime emptied the hub, which reads as the panel being broken.
    */
-  const ownsDoor = (resource: string): boolean =>
-    runtime.countMetadata !== undefined &&
-    runtime.readMetadata !== undefined &&
-    ingressDoorState(resource, runtime.countMetadata, runtime.readMetadata) === "loaded";
+  const ownsDoor = (resource: string): boolean => {
+    const { countMetadata, readMetadata } = runtime;
+    if (countMetadata === undefined || readMetadata === undefined) return true;
+    return ingressDoorState(resource, countMetadata, readMetadata) !== "missing";
+  };
 
   // The FXServer-port ingress asks what to do with a path; sv_http_ingress.lua performs it. It
   // cannot ask over HTTP — that crashes the server, see ingress.ts — so the answer is a value.

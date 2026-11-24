@@ -195,3 +195,82 @@ test("a resource proven not to load the door still loses its card", () => {
   expect(html).not.toContain("CAD");
   expect(html).toContain("1 destination available");
 });
+
+/*
+ * The hub's card filter, driven through the real export rather than through a predicate
+ * written by the test — because the collapse this covers lived entirely in how `bridge.ts`
+ * turned the three states into the predicate's boolean, and a hand-written `() => false`
+ * cannot see it.
+ */
+
+/** The hub-rendering call `sv_http_ingress.lua` makes: tLib's own door, at `/`. */
+function hubHtml(runtime: Partial<BridgeRuntime>): string {
+  let resolve: ((...a: unknown[]) => unknown) | null = null;
+  registerBridge(
+    () => ({ ready: true, door: "ingress", publicUrl: "http://host:30120" }) as HttpStatus,
+    () => {},
+    {
+      exports: ((name: string, fn: (...a: unknown[]) => unknown) => {
+        if (name === "ResolveHttpIngress") resolve = fn;
+      }) as unknown as BridgeRuntime["exports"],
+      invokingResource: (() => "tLib") as BridgeRuntime["invokingResource"],
+      ...runtime,
+    }
+  );
+  const r = resolve?.("GET", "/", "Test Server", "/tLib", "tLib") as { body?: string };
+  return r?.body ?? "";
+}
+
+const hubMount = (resource: string, mount: string, title: string) =>
+  ({
+    kind: "proxy" as const,
+    id: resource,
+    mount,
+    title,
+    listed: true,
+    resourceName: resource,
+    upstream: { host: "127.0.0.1", port: 7777 },
+    stripPrefix: true,
+  }) as Parameters<typeof register>[0];
+
+test("a metadata reader that throws leaves every card on the hub", () => {
+  clear();
+  register(hubMount("tRadio", "/tRadio", "Dispatch"));
+  register(hubMount("tDB", "/tDB", "Database"));
+
+  const throws = () => {
+    throw new Error("resource not in the metadata store yet");
+  };
+  const html = hubHtml({ countMetadata: throws as never, readMetadata: throws as never });
+
+  // Was: "unknown" failed the `=== "loaded"` test for both, so the hub rendered its
+  // nothing-here page and an operator saw an empty panel for a fault in neither resource.
+  expect(html).toContain("Dispatch");
+  expect(html).toContain("Database");
+  expect(html).toContain("2 destinations available");
+});
+
+test("absent metadata readers skip the check instead of withholding everything", () => {
+  clear();
+  register(hubMount("tRadio", "/tRadio", "Dispatch"));
+
+  // Every caller that builds a BridgeRuntime by hand omits both readers, which is why they
+  // are optional at all; the check cannot run and so costs nobody a card.
+  expect(hubHtml({})).toContain("Dispatch");
+});
+
+test("a resource proven not to load the door still loses its card", () => {
+  clear();
+  register(hubMount("tRadio", "/tRadio", "Dispatch"));
+  register(hubMount("tCAD", "/cad", "CAD"));
+
+  const html = hubHtml({
+    countMetadata: ((_r: string, key: string) =>
+      key === "server_script" ? 1 : 0) as never,
+    readMetadata: ((resource: string) =>
+      resource === "tRadio" ? "@tLib/server/sv_http_ingress.lua" : "server/sv_main.lua") as never,
+  });
+  expect(html).toContain("Dispatch");
+  expect(html).not.toContain("CAD");
+  expect(html).toContain("1 destination available");
+});
