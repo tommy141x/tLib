@@ -2,7 +2,6 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { toSemver } from "../../shared/ts/build/version";
 import {
   assertReleasable,
   assertVersionShape,
@@ -10,6 +9,7 @@ import {
   type Git,
   tagRelease,
 } from "../../shared/ts/build/release-gate";
+import { toSemver } from "../../shared/ts/build/version";
 
 // Real git, not a fake: the gate is a statement about what `git` says, and a stub that
 // answers what the gate hopes to hear would prove the gate agrees with itself.

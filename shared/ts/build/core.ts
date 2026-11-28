@@ -17,8 +17,8 @@ import {
 import { dirname, join } from "node:path";
 import { describeSanitize, sanitizeStagedSecrets } from "../secrets/release.ts";
 import { stageFontLicences } from "./font-licences.ts";
-import { checkLicenses, formatLicenseReport } from "./license.ts";
 import { type LicenceSource, mergeLicenceFiles } from "./licence-bundle.ts";
+import { checkLicenses, formatLicenseReport } from "./license.ts";
 import { assertManifestStaged } from "./manifest-coverage.ts";
 import { bunGit, type ReleaseState, tagRelease } from "./release-gate.ts";
 
@@ -124,7 +124,9 @@ export function stampBuildId(dist: string, now = new Date(), commit?: string): s
     hash.update(rel);
     hash.update("\0");
     // The manifest hashes WITHOUT its stamp, or the id depends on the last id.
-    hash.update(rel === "fxmanifest.lua" ? Buffer.from(bare, "utf8") : readFileSync(join(dist, rel)));
+    hash.update(
+      rel === "fxmanifest.lua" ? Buffer.from(bare, "utf8") : readFileSync(join(dist, rel))
+    );
   }
 
   const id = `${now.toISOString().slice(0, 10).replace(/-/g, "")}-${hash.digest("hex").slice(0, 8)}`;
@@ -289,7 +291,9 @@ export function runProd(config: ProdConfig, AdmZipClass: new () => ZipLike) {
       name,
       sources: config.licenceSources,
     });
-    console.log(`  ${bundle.out} — ${bundle.sections.length} section(s), ${(bundle.bytes / 1024).toFixed(1)} KB`);
+    console.log(
+      `  ${bundle.out} — ${bundle.sections.length} section(s), ${(bundle.bytes / 1024).toFixed(1)} KB`
+    );
   }
 
   // A licence beside every staged webfont, or refuse to build — after staging and before

@@ -58,11 +58,14 @@ export function detectPublicIP(
   let timer: ReturnType<typeof setTimeout> | null = null;
   const detect = (attempt: number): void => {
     if (stopped) return;
-    runtime.resolve().catch(() => null).then((ip) => {
-      if (stopped) return;
-      if (ip || attempt >= 5) return resolved(ip);
-      timer = runtime.schedule(() => detect(attempt + 1), Math.min(60_000, 5_000 * 2 ** attempt));
-    });
+    runtime
+      .resolve()
+      .catch(() => null)
+      .then((ip) => {
+        if (stopped) return;
+        if (ip || attempt >= 5) return resolved(ip);
+        timer = runtime.schedule(() => detect(attempt + 1), Math.min(60_000, 5_000 * 2 ** attempt));
+      });
   };
   detect(0);
   return () => {

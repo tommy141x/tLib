@@ -1,5 +1,5 @@
-import { detectPublicIP } from "../realtime/public-ip";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { detectPublicIP } from "../realtime/public-ip";
 import { registerBridge } from "./bridge";
 import { clear, hubDestinations, list, unregisterResource } from "./registry";
 import { HttpReadiness, type HttpStatus } from "./status";
@@ -16,7 +16,12 @@ function harness(
   port = doors.listener ? 7777 : 30120
 ) {
   const events: HttpStatus[] = [];
-  const state = new HttpReadiness(override, () => port, (value) => events.push(value), doors);
+  const state = new HttpReadiness(
+    override,
+    () => port,
+    (value) => events.push(value),
+    doors
+  );
   const exports = new Map<string, (...args: unknown[]) => unknown>();
   registerBridge(
     () => state.snapshot(),
@@ -49,10 +54,15 @@ describe("HTTP publication readiness", () => {
    */
   test("a listener disabled at runtime falls through to the ingress door", () => {
     const events: HttpStatus[] = [];
-    const state = new HttpReadiness(null, () => 30120, (v) => events.push(v), {
-      listener: true,
-      ingress: true,
-    });
+    const state = new HttpReadiness(
+      null,
+      () => 30120,
+      (v) => events.push(v),
+      {
+        listener: true,
+        ingress: true,
+      }
+    );
     state.resolveAddress("203.0.113.9");
     expect(state.snapshot().door).toBeNull();
 
@@ -76,10 +86,15 @@ describe("HTTP publication readiness", () => {
    */
   test("a port that is not knowable yet does not publish a zero port", () => {
     const events: HttpStatus[] = [];
-    const state = new HttpReadiness(null, () => null, (v) => events.push(v), {
-      listener: false,
-      ingress: true,
-    });
+    const state = new HttpReadiness(
+      null,
+      () => null,
+      (v) => events.push(v),
+      {
+        listener: false,
+        ingress: true,
+      }
+    );
     state.resolveAddress("203.0.113.9");
     const snap = state.snapshot();
     expect(snap.ready).toBe(false);
@@ -89,10 +104,15 @@ describe("HTTP publication readiness", () => {
   test("the port read LATER is the one published, not the one at construction", () => {
     let port: number | null = null;
     const events: HttpStatus[] = [];
-    const state = new HttpReadiness(null, () => port, (v) => events.push(v), {
-      listener: false,
-      ingress: true,
-    });
+    const state = new HttpReadiness(
+      null,
+      () => port,
+      (v) => events.push(v),
+      {
+        listener: false,
+        ingress: true,
+      }
+    );
     // Boot order: the address resolves before FXServer has filled netPort.
     state.resolveAddress("203.0.113.9");
     expect(state.snapshot().ready).toBe(false);
@@ -227,14 +247,22 @@ describe("HTTP publication readiness", () => {
  */
 describe("the published address knows whether it was configured", () => {
   test("an override is not detected, at construction", () => {
-    const state = new HttpReadiness("http://ij1.de:6310", () => 7777, () => {});
+    const state = new HttpReadiness(
+      "http://ij1.de:6310",
+      () => 7777,
+      () => {}
+    );
     const snap = state.snapshot();
     expect(snap.publicUrl).toBe("http://ij1.de:6310");
     expect(snap.publicUrlDetected).toBe(false);
   });
 
   test("an IP discovered at runtime IS detected", () => {
-    const state = new HttpReadiness(null, () => 7777, () => {});
+    const state = new HttpReadiness(
+      null,
+      () => 7777,
+      () => {}
+    );
     state.resolveAddress("203.0.113.9");
     const snap = state.snapshot();
     expect(snap.publicUrl).toBe("http://203.0.113.9:7777");
@@ -244,7 +272,11 @@ describe("the published address knows whether it was configured", () => {
   test("an override still wins when discovery lands after it", () => {
     // The ordering that matters: discovery is async, so a configured address
     // must not be relabelled as a guess by a result that arrives later.
-    const state = new HttpReadiness("http://ij1.de:6310", () => 7777, () => {});
+    const state = new HttpReadiness(
+      "http://ij1.de:6310",
+      () => 7777,
+      () => {}
+    );
     state.resolveAddress("203.0.113.9");
     const snap = state.snapshot();
     expect(snap.publicUrl).toBe("http://ij1.de:6310");
@@ -252,7 +284,11 @@ describe("the published address knows whether it was configured", () => {
   });
 
   test("failed discovery reports detected, so the row can still name the convar", () => {
-    const state = new HttpReadiness(null, () => 7777, () => {});
+    const state = new HttpReadiness(
+      null,
+      () => 7777,
+      () => {}
+    );
     state.resolveAddress(null);
     const snap = state.snapshot();
     expect(snap.publicUrlState).toBe("failed");
@@ -350,7 +386,6 @@ describe("with no listener, the FiveM server port is the door", () => {
   });
 });
 
-
 describe("public-IP retry lifetime", () => {
   function discovery() {
     const h = harness(null, { listener: false, ingress: true });
@@ -366,7 +401,9 @@ describe("public-IP retry lifetime", () => {
         jobs.set(token, fn);
         return token;
       },
-      cancel: (token) => { jobs.delete(token); },
+      cancel: (token) => {
+        jobs.delete(token);
+      },
     });
     const answer = async (ip: string | null) => {
       requests.shift()!(ip);
@@ -431,8 +468,12 @@ describe("public-IP retry lifetime", () => {
 
 describe("what became of tlib_http_public_url", () => {
   const override = (value: string | null) =>
-    new HttpReadiness(value, () => 30120, () => {}, { listener: false, ingress: true }).snapshot()
-      .publicUrlOverride;
+    new HttpReadiness(
+      value,
+      () => 30120,
+      () => {},
+      { listener: false, ingress: true }
+    ).snapshot().publicUrlOverride;
 
   test("unset, used and rejected are three different answers", () => {
     expect(override(null)).toBe("unset");
@@ -442,10 +483,15 @@ describe("what became of tlib_http_public_url", () => {
   });
 
   test("a rejected value is replaced by detection, not published", () => {
-    const state = new HttpReadiness("your-server-address", () => 30120, () => {}, {
-      listener: false,
-      ingress: true,
-    });
+    const state = new HttpReadiness(
+      "your-server-address",
+      () => 30120,
+      () => {},
+      {
+        listener: false,
+        ingress: true,
+      }
+    );
     expect(state.snapshot().publicUrl).toBeNull();
     state.resolveAddress("198.18.0.9");
     expect(state.snapshot()).toMatchObject({
@@ -462,10 +508,15 @@ describe("what became of tlib_http_public_url", () => {
 describe("reached from outside", () => {
   const ready = () => {
     const events: HttpStatus[] = [];
-    const state = new HttpReadiness(null, () => 30120, (v) => events.push(v), {
-      listener: false,
-      ingress: true,
-    });
+    const state = new HttpReadiness(
+      null,
+      () => 30120,
+      (v) => events.push(v),
+      {
+        listener: false,
+        ingress: true,
+      }
+    );
     state.resolveAddress("198.18.0.9");
     events.length = 0;
     return { state, events };
@@ -539,7 +590,12 @@ describe("reached from outside", () => {
 describe("the bridge tells the readiness who knocked", () => {
   const bridge = (note: (a: unknown, ua?: unknown) => void, logs: string[] = []) => {
     const exports = new Map<string, (...args: unknown[]) => unknown>();
-    const state = new HttpReadiness(null, () => 30120, () => {}, { listener: false, ingress: true });
+    const state = new HttpReadiness(
+      null,
+      () => 30120,
+      () => {},
+      { listener: false, ingress: true }
+    );
     state.resolveAddress("198.18.0.9");
     registerBridge(
       () => state.snapshot(),
@@ -561,7 +617,15 @@ describe("the bridge tells the readiness who knocked", () => {
     const call = bridge(() => {
       throw new Error("subscriber blew up");
     });
-    const answer = call("ResolveHttpIngress", "GET", "/tLib/", "Srv", "/tLib", "tLib", "198.51.100.4");
+    const answer = call(
+      "ResolveHttpIngress",
+      "GET",
+      "/tLib/",
+      "Srv",
+      "/tLib",
+      "tLib",
+      "198.51.100.4"
+    );
     expect(answer).toBeTruthy();
     expect(answer.kind).toBeDefined();
   });

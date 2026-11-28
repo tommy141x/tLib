@@ -5,8 +5,8 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import * as http from "node:http";
-import * as net from "node:net";
 import type { AddressInfo } from "node:net";
+import * as net from "node:net";
 import { type Duplex, PassThrough } from "node:stream";
 import { WebSocketServer } from "ws";
 import type { BoundHttpConfig } from "./config";

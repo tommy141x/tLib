@@ -277,7 +277,11 @@ for (const shape of [POSIX, WINDOWS]) {
     });
 
     it("refuses a cwd that escapes through ..", () => {
-      const plan = resolveSpawn("tRadioAI", { program: "piper", args: [], cwd: "../tDB" }, probes());
+      const plan = resolveSpawn(
+        "tRadioAI",
+        { program: "piper", args: [], cwd: "../tDB" },
+        probes()
+      );
       expect((plan as Answer).error).toContain("may only run in");
     });
 

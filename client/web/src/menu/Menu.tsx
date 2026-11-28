@@ -66,8 +66,8 @@ import { play } from "./sound";
 import { FormattedText, plainText } from "./text";
 import type {
   ActionRequest,
-  Menu as MenuPage,
   MenuItem,
+  Menu as MenuPage,
   NavigationCommand,
   NuiMessage,
   Snapshot,

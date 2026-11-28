@@ -3,9 +3,9 @@ import IconDownload from "~icons/lucide/download";
 import IconLoaderCircle from "~icons/lucide/loader-circle";
 import IconSearch from "~icons/lucide/search";
 import { NuiButton } from "../../nui-kit/NuiButton";
-import { DeleteFromServer } from "./DeleteFromServer";
 import { BUILTIN_EXPLANATION, isBuiltin, isInstallBusy } from "../install-machine";
 import { matchLocalName } from "../local-name";
+import { DeleteFromServer } from "./DeleteFromServer";
 import { InstallError } from "./InstallError";
 import { inspectableIdentity } from "./inspection";
 import {

@@ -431,7 +431,41 @@ export function packDeckPlugin(
   // embeds entry timestamps with no flag to pin them, so three packs of one unchanged tree
   // held `sourceHash` at ea93c94… while the artifact sha varied (1b688404…, ca43bdbf…,
   // 39dbf5e9…) — comparing bytes asked for a new commit every run.
-  const previousSource = readDeckStamp(cfg)?.sourceHash ?? null;
+  const previous = readDeckStamp(cfg);
+  const previousSource = previous?.sourceHash ?? null;
+
+  /*
+   * Nothing to do, and doing it anyway was destructive.
+   *
+   * A pack of unchanged sources used to run the whole chain regardless and then publish
+   * the result, which rewrote two TRACKED files on every build — the artifact (zip entry
+   * timestamps differ every pack) and `packedAt`. tRadio paid for that twice over on
+   * 2026-11-24: the launcher is rebuilt from source by `buildDeckLauncher` below, so a
+   * machine whose rustup had moved on silently swapped the shipped launcher for one the
+   * vendored Rust licence does not describe, and every later build then refused against
+   * the bundle its own predecessor had poisoned.
+   *
+   * Both hashes, because either alone can be satisfied by a stale pair: the SOURCE hash
+   * says the inputs have not moved, and the ARTIFACT hash says the published file is the
+   * one this stamp was written for. A bundle swapped out by hand, or published before a
+   * file was added to the plugin, fails the second and is repacked.
+   */
+  if (previous && previousSource === scanDeckSources(cfg).hash && existsSync(paths.published)) {
+    const published = sha256File(paths.published);
+    if (published === previous.artifactSha256) {
+      console.log(`  → ${previous.artifact} — ${(previous.artifactBytes / 1024).toFixed(1)} KiB`);
+      console.log(
+        `     ${previous.sourceFiles} source files, hash ${previousSource.slice(0, 16)}…`
+      );
+      console.log("     unchanged: kept the published artifact rather than repacking it.");
+      return {
+        published: paths.published,
+        bytes: previous.artifactBytes,
+        sha256: published,
+        changed: false,
+      };
+    }
+  }
 
   if (cfg.install !== false) installDeps(paths.pluginRoot);
   execute("bun", ["run", "build"], paths.pluginRoot);
@@ -454,9 +488,11 @@ export function packDeckPlugin(
   mkdirSync(dirname(paths.published), { recursive: true });
   copyFileSync(paths.packed, paths.published);
 
-  // Scanned AFTER the pack: `buildDeckLauncher` above rewrites the launcher binary,
-  // which is part of the hashed source set, so a scan taken earlier would stamp a
-  // hash the artifact does not match.
+  // Re-scanned rather than reusing the scan above, because `bun run build` and
+  // `buildDeckLauncher` have run since: both write into `bin/`, which `SKIP_DIRS` keeps
+  // out of the hash, but a plugin step that ever stages a file elsewhere under
+  // `*.sdPlugin/` would belong in the stamp. (tRadio's notices file is exactly that, and
+  // it is staged by the resource before this runs.)
   const scan = scanDeckSources(cfg);
 
   const sha256 = sha256File(paths.published);

@@ -8,6 +8,10 @@ export {
   minifyHtmlFile,
   viteBuild,
 } from "./bun-builder.ts";
+export type { BundledPackages } from "./bundled-packages.ts";
+// Reads the BUILT server bundle, not any manifest: the package that prompted it
+// (adm-zip) is a dependency of tLib, so no consumer repo declares it anywhere.
+export { assertBundledPackagesNamed, bundledPackages } from "./bundled-packages.ts";
 /**
  * The CEF 103 output contract — what a NUI bundle may not contain.
  *
@@ -76,14 +80,6 @@ export {
   readDeckStamp,
   scanDeckSources,
 } from "./deck-pack.ts";
-export type { LicenceBundleResult, LicenceBundleSpec, LicenceSource } from "./licence-bundle.ts";
-// Merges the legal documents into one `server/LICENSE.txt` at STAGING time; the repo
-// keeps them separate, since a root LICENSE is what GitHub reads on a public repo.
-export { mergeLicenceFiles } from "./licence-bundle.ts";
-export type { BundledPackages } from "./bundled-packages.ts";
-// Reads the BUILT server bundle, not any manifest: the package that prompted it
-// (adm-zip) is a dependency of tLib, so no consumer repo declares it anywhere.
-export { assertBundledPackagesNamed, bundledPackages } from "./bundled-packages.ts";
 export type { DevConfig, WatcherDef } from "./dev.ts";
 export { startDevMode } from "./dev.ts";
 export type { FontLicenceResult } from "./font-licences.ts";
@@ -106,6 +102,10 @@ export {
   renderHudGallery,
   statesFromManifest,
 } from "./hud-gallery.ts";
+export type { LicenceBundleResult, LicenceBundleSpec, LicenceSource } from "./licence-bundle.ts";
+// Merges the legal documents into one `server/LICENSE.txt` at STAGING time; the repo
+// keeps them separate, since a root LICENSE is what GitHub reads on a public repo.
+export { mergeLicenceFiles } from "./licence-bundle.ts";
 export type {
   LicenseException,
   LicenseFailure,
@@ -162,6 +162,8 @@ export {
   toolActive,
   toolSelector,
 } from "./prop-editor-gallery.ts";
+export type { Git, ReleaseState } from "./release-gate.ts";
+export { assertReleasable, assertVersionShape, bunGit, tagRelease } from "./release-gate.ts";
 export type { StandardBuildOptions } from "./resource.ts";
 export { buildStandardResource, runStandardBuild } from "./resource.ts";
 /**
@@ -192,8 +194,6 @@ export {
   failing,
   formatFindings,
 } from "./runtime-state-contract.ts";
-export type { Git, ReleaseState } from "./release-gate.ts";
-export { assertReleasable, assertVersionShape, bunGit, tagRelease } from "./release-gate.ts";
 export type { VersionTarget } from "./version.ts";
 export {
   getManifestVersion,

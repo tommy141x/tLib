@@ -338,9 +338,14 @@ describe("after a resource restart, tWeb is not consulted", () => {
     "HTTP 204": { localResponse: () => new Response(null, { status: 204 }) },
     "thrown fetch": { probeThrows: true },
     "unreadable HTTP 200 body": {
-      localResponse: () => new Response(new ReadableStream({
-        start(controller) { controller.error(new Error("body failed")); },
-      })),
+      localResponse: () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.error(new Error("body failed"));
+            },
+          })
+        ),
     },
   })) {
     test(`${name} cannot establish a local verdict; downloaded assets are memoized`, async () => {
@@ -374,11 +379,17 @@ describe("after a resource restart, tWeb is not consulted", () => {
           downloads++;
           return new Response("sound bytes");
         }
-        return new Response(new ReadableStream({
-          start(controller) {
-            init?.signal?.addEventListener("abort", () => controller.error(new Error("timeout")), { once: true });
-          },
-        }));
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              init?.signal?.addEventListener(
+                "abort",
+                () => controller.error(new Error("timeout")),
+                { once: true }
+              );
+            },
+          })
+        );
       },
     });
     await cache.acquireFile("siren.wav", `${MARKETPLACE}/api/v1/items/x/download`);
@@ -437,9 +448,12 @@ describe("after a resource restart, tWeb is not consulted", () => {
 
   test("a failed first marker does not prevent using a readable second marker", async () => {
     let probes = 0;
-    const h = harness({ localResponse: () => ++probes === 1
-      ? new Response("failure", { status: 500 })
-      : new Response('{"kind":"layout"}') });
+    const h = harness({
+      localResponse: () =>
+        ++probes === 1
+          ? new Response("failure", { status: 500 })
+          : new Response('{"kind":"layout"}'),
+    });
     await h.cache.acquireBundle("tradio-json", REMOTE_ZIP);
     expect(probes).toBe(2);
     expect(h.remote()).toEqual([]);
@@ -449,7 +463,8 @@ describe("after a resource restart, tWeb is not consulted", () => {
   test("a failed probe and offline download do not latch a bundle as local", async () => {
     let available = false;
     const h = harness({
-      localResponse: () => available ? new Response(LAYOUT_HTML) : new Response(null, { status: 500 }),
+      localResponse: () =>
+        available ? new Response(LAYOUT_HTML) : new Response(null, { status: 500 }),
       remoteZip: 503,
     });
     await h.cache.acquireBundle("tradio-fancy", REMOTE_ZIP);

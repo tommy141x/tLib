@@ -215,13 +215,11 @@ export function createTransport(opts: TransportOptions): Transport {
       // Doubled AFTER the wait is chosen, so the first open uses the base
       // cooldown rather than twice it.
       b.cooldownMs = Math.min(b.cooldownMs * 2, BREAKER_MAX_COOLDOWN_MS);
-      const failure = status <= 0
-        ? "transport failed (no HTTP response)"
-        : `sink refused the batch (HTTP ${status})`;
-      log(
-        `diagnostics ${label} ${failure}; pausing for ${Math.round(wait / 1000)}s`,
-        1
-      );
+      const failure =
+        status <= 0
+          ? "transport failed (no HTTP response)"
+          : `sink refused the batch (HTTP ${status})`;
+      log(`diagnostics ${label} ${failure}; pausing for ${Math.round(wait / 1000)}s`, 1);
     }
   }
 

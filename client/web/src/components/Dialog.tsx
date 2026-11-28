@@ -15,14 +15,14 @@ import {
 import { fetchNui, onNuiEvent } from "@/lib/nui";
 import {
   clickIsSendable,
-  effectiveTabs,
-  groupFieldsByRow,
-  initialValues,
-  matchesDialog,
   type DialogData,
   type DialogField,
   type DialogValue,
   type DialogValues,
+  effectiveTabs,
+  groupFieldsByRow,
+  initialValues,
+  matchesDialog,
   validationErrors,
 } from "./dialog-model";
 import {

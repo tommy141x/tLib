@@ -1,11 +1,6 @@
 import { join } from "node:path";
 import AdmZip from "adm-zip";
-import {
-  assertReleasable,
-  bunGit,
-  getManifestVersion,
-  runProd,
-} from "../shared/ts/build/index.ts";
+import { assertReleasable, bunGit, getManifestVersion, runProd } from "../shared/ts/build/index.ts";
 
 // The release allowlist is written out file by file rather than as whole trees.
 // client/ and server/ both mix what runs on a server with what only builds it --

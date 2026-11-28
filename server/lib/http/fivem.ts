@@ -19,11 +19,7 @@ type LoadResourceFileFn = (resourceName: string, fileName: string) => string | n
 // fxmanifest.lua and matching on it: a regex over a manifest also matches the text
 // inside comments, and these entries are what FXServer actually loaded.
 type GetNumResourceMetadataFn = (resourceName: string, key: string) => number;
-type GetResourceMetadataFn = (
-  resourceName: string,
-  key: string,
-  index: number
-) => string | null;
+type GetResourceMetadataFn = (resourceName: string, key: string, index: number) => string | null;
 
 const g = globalThis as unknown as {
   exports: ExportsFn;

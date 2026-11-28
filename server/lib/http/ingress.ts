@@ -13,7 +13,7 @@
 // second implementation that drifts. This duplicates routing decisions only, and
 // `ingress.test.ts` holds it to the answers `router.test.ts` asserts.
 
-import { badGatewayPage, notFoundPage, renderIndex, renderError } from "./hub";
+import { badGatewayPage, notFoundPage, renderError, renderIndex } from "./hub";
 import { forwardPath, normalizePath, samePath } from "./paths";
 import { hubDestinations, list, match } from "./registry";
 
@@ -107,7 +107,8 @@ export function resolveIngress(
   const selfNamed =
     owner === null
       ? null
-      : (reachable.find((m) => m.mount === basePath && m.kind === "proxy" && m.stripPrefix) ?? null);
+      : (reachable.find((m) => m.mount === basePath && m.kind === "proxy" && m.stripPrefix) ??
+        null);
 
   const logical = selfNamed ? `${basePath}${pathname}` : pathname;
   const publicPath = (p: string) =>
@@ -116,9 +117,7 @@ export function resolveIngress(
   // The one app this door exists for, when there is exactly one. An in-process mount is not it:
   // tLib's realtime mount is the only one, and treating it as this door's app sends the hub to 501.
   const sole =
-    owner !== null && reachable.length === 1 && reachable[0].kind === "proxy"
-      ? reachable[0]
-      : null;
+    owner !== null && reachable.length === 1 && reachable[0].kind === "proxy" ? reachable[0] : null;
 
   if (pathname === "/" && !selfNamed) {
     if (verb !== "GET" && verb !== "HEAD") {

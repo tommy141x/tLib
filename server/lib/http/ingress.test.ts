@@ -465,17 +465,23 @@ describe("every answer carries the listener's hardening", () => {
  */
 describe("the URL printed for the second door", () => {
   test("swaps the listener's port for the FiveM one", () => {
-    expect(ingressUrlFrom("http://203.0.113.9:7777", "30120", "tLib")).toBe("http://203.0.113.9:30120/tLib");
+    expect(ingressUrlFrom("http://203.0.113.9:7777", "30120", "tLib")).toBe(
+      "http://203.0.113.9:30120/tLib"
+    );
   });
 
   test("a dev box resolves to localhost, and that must print too", () => {
     // The first version keyed on `publicUrlDetected` and printed nothing here,
     // because tLib resolves localhost as configured rather than detected.
-    expect(ingressUrlFrom("http://localhost:7777", "30120", "tLib")).toBe("http://localhost:30120/tLib");
+    expect(ingressUrlFrom("http://localhost:7777", "30120", "tLib")).toBe(
+      "http://localhost:30120/tLib"
+    );
   });
 
   test("keeps an IPv6 authority intact", () => {
-    expect(ingressUrlFrom("http://[2001:db8::1]:7777", "30120", "tLib")).toBe("http://[2001:db8::1]:30120/tLib");
+    expect(ingressUrlFrom("http://[2001:db8::1]:7777", "30120", "tLib")).toBe(
+      "http://[2001:db8::1]:30120/tLib"
+    );
   });
 
   test("refuses a name with no port — that is a proxy on 443 which knows nothing of the FiveM port", () => {
@@ -496,6 +502,8 @@ describe("the URL printed for the second door", () => {
   });
 
   test("tolerates a trailing slash on the resolved URL", () => {
-    expect(ingressUrlFrom("http://203.0.113.9:7777/", "30120", "tLib")).toBe("http://203.0.113.9:30120/tLib");
+    expect(ingressUrlFrom("http://203.0.113.9:7777/", "30120", "tLib")).toBe(
+      "http://203.0.113.9:30120/tLib"
+    );
   });
 });

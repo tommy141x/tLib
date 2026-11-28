@@ -16,7 +16,6 @@ import IconPause from "~icons/lucide/pause";
 import IconPlay from "~icons/lucide/play";
 import { buildHudPreviewScript } from "../../hud-preview-script";
 import { NuiButton } from "../../nui-kit/NuiButton";
-import { DeleteFromServer } from "./DeleteFromServer";
 import { cardIdentity } from "../card-model";
 import {
   BUILTIN_EXPLANATION,
@@ -28,6 +27,7 @@ import {
   isInstallBusy,
 } from "../install-machine";
 import { marketplaceThemeDefinition, previewMarketplaceHtml } from "./browse";
+import { DeleteFromServer } from "./DeleteFromServer";
 import { InstallError } from "./InstallError";
 import { PanelPreviewFrame } from "./PanelPreviewFrame";
 import {

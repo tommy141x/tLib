@@ -25,7 +25,6 @@
 
 import { describe, expect, test } from "bun:test";
 import { createStore } from "../../server/lib/telemetry/store";
-import { TLIB_PUBLIC_KEY } from "../../shared/ts/marketplace/catalogue";
 import {
   BREAKER_BASE_COOLDOWN_MS,
   BREAKER_MAX_COOLDOWN_MS,
@@ -35,6 +34,7 @@ import {
   TLIB_ANALYTICS_KEY,
   UNREACHABLE_FAILURES_BEFORE_STOP,
 } from "../../server/lib/telemetry/transport";
+import { TLIB_PUBLIC_KEY } from "../../shared/ts/marketplace/catalogue";
 
 interface Sent {
   url: string;
@@ -370,7 +370,6 @@ describe("one endpoint, and an earlier draft had two", () => {
   });
 });
 
-
 test("backoff distinguishes no response from an HTTP refusal", () => {
   for (const status of [0, 429, 500, 502]) {
     const h = harness();
@@ -379,7 +378,11 @@ test("backoff distinguishes no response from an HTTP refusal", () => {
       h.transport.flush();
       h.answer(status);
     }
-    expect(h.logs.at(-1)).toContain(status === 0 ? "transport failed (no HTTP response)" : `sink refused the batch (HTTP ${status})`);
+    expect(h.logs.at(-1)).toContain(
+      status === 0
+        ? "transport failed (no HTTP response)"
+        : `sink refused the batch (HTTP ${status})`
+    );
     expect(h.logs.at(-1)).not.toContain("unreachable");
   }
 });

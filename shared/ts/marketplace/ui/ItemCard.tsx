@@ -5,7 +5,6 @@ import IconHeart from "~icons/lucide/heart";
 import IconLoaderCircle from "~icons/lucide/loader-circle";
 import IconPlay from "~icons/lucide/play";
 import { NuiButton } from "../../nui-kit/NuiButton";
-import { DeleteFromServer } from "./DeleteFromServer";
 import { CARD_COPY, cardIdentity, cardStats, likeAffordance, nextLikedState } from "../card-model";
 import {
   BUILTIN_EXPLANATION,
@@ -17,6 +16,7 @@ import {
   isBuiltin,
   isInstallBusy,
 } from "../install-machine";
+import { DeleteFromServer } from "./DeleteFromServer";
 import { InstallError } from "./InstallError";
 import { formatBytes, type InstallState, type MarketplaceItem } from "./types";
 

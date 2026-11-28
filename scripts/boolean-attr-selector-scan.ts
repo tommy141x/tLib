@@ -105,7 +105,6 @@ function stripComments(src: string): string {
   return out.join("");
 }
 
-
 /** `[data-x="true"]`, `[data-x=true]`, `[aria-x='false']`. */
 const SELECTOR_RE =
   /\[\s*(data|aria)-([a-zA-Z0-9-]+)\s*=\s*(?:"(true|false)"|'(true|false)'|(true|false))\s*\]/g;
@@ -151,7 +150,6 @@ function selectorSites(file: string, src: string, original: string): Site[] {
   for (const m of src.matchAll(VARIANT_RE)) push("variant", m);
   return out;
 }
-
 
 type Binding = {
   file: string;
@@ -309,7 +307,6 @@ function emittedLiterally(attr: string, p: Producers): boolean {
   if (!attr.startsWith("data-")) return false;
   return p.literal.has(`data-${camel(attr)}`);
 }
-
 
 type Verdict = "dead" | "correct" | "unknown" | "never-emitted" | "latent";
 type Finding = Site & { verdict: Verdict; why: string };
@@ -469,7 +466,6 @@ for (const kind of ["selector", "variant"] as const) {
   }
 }
 
-
 const paths = walk(SCAN_ROOT).filter((p) => p !== CONTROL && resolve(p) !== SELF);
 const files = paths.map((file) => {
   const original = readFileSync(file, "utf8");
@@ -511,7 +507,6 @@ if (process.argv.includes("--list") && counts.get("correct")) {
   console.log("\ncorrect (left alone deliberately):");
   show("correct");
 }
-
 
 const dead = counts.get("dead") ?? 0;
 if (dead > 0) {
