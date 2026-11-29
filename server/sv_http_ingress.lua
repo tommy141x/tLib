@@ -134,6 +134,28 @@ local function rewriteCookie(cookie, prefix)
     end))
 end
 
+--- FXServer's http client hands a non-2xx back as `errorData` built from "HTTP %d%s" (the format
+--- string in libhttp-client.so): the status, then ": " and the body when there is one. Relayed as is,
+--- tRadio's `{"error":"Invalid password"}` reached the browser as `HTTP 401: {"error":...}` and the
+--- admin login showed a JSON parse error instead of the reason. Measured on the test server 2026-11-29.
+local function upstreamErrorBody(status, errorData)
+    if type(errorData) ~= 'string' then return '' end
+    local lead = ('HTTP %d'):format(status)
+    if errorData:sub(1, #lead) ~= lead then return errorData end
+    local rest = errorData:sub(#lead + 1)
+    if rest == '' then return '' end
+    if rest:sub(1, 2) == ': ' then return rest:sub(3) end
+    return errorData
+end
+
+--- The same error path arrives with an empty header table, so the upstream's Content-Type is gone.
+--- Without one a browser's `res.json()` still works, but nothing else can tell JSON from text.
+local function errorContentType(body)
+    local first = body:match('^%s*(.)')
+    if first == '{' or first == '[' then return 'application/json; charset=utf-8' end
+    return 'text/plain; charset=utf-8'
+end
+
 local function sendInline(res, resolution)
     local headers = {}
     for k, v in pairs(resolution.headers or {}) do headers[tostring(k)] = tostring(v) end
@@ -185,20 +207,29 @@ local function relayToUpstream(req, res, resolution, body)
     -- and 401 into a 502 wearing tLib's text — found through tDB's admin UI.
     PerformHttpRequest(target, function(status, data, headers, errorData)
         local ok, err = pcall(function()
-            if data == nil or data == '' then data = errorData end
+            local fromError = false
+            if (data == nil or data == '') and type(status) == 'number' and status >= 400 then
+                data = upstreamErrorBody(status, errorData)
+                fromError = true
+            elseif data == nil or data == '' then
+                data = errorData
+            end
             -- A refused connection reports status 200, an empty body and an EMPTY
             -- header table — the only answer with no headers at all, since even a
             -- 204 carries Date. The body alone cannot identify it: `errorData`
-            -- arrives as "" and would read as a live, empty 200.
+            -- arrives as "" and would read as a live, empty 200. A 4xx/5xx was
+            -- answered by something, even with no body and no headers.
             local dead = headers == nil or next(headers) == nil
-            if not status or status <= 0 or ((data == nil or data == '') and dead) then
+            if not status or status <= 0 or (not fromError and (data == nil or data == '') and dead) then
                 return fail(502, 'tLib: the application behind this path is not responding.\n')
             end
             -- Seeded, never empty: `writeHead(status, {})` crashes the server.
             -- An empty Lua table marshals as an empty array, not an object, and
             -- a refused upstream is exactly how one would arrive here.
             local out = { ['X-Proxied-By'] = 'tLib' }
-            for k, v in pairs(headers) do
+            local hasType = false
+            for k, v in pairs(headers or {}) do
+                if tostring(k):lower() == 'content-type' then hasType = true end
                 local lower = tostring(k):lower()
                 if not DROP_RESPONSE[lower] then
                     local value = tostring(v)
@@ -209,6 +240,9 @@ local function relayToUpstream(req, res, resolution, body)
                     end
                     out[tostring(k)] = value
                 end
+            end
+            if fromError and not hasType and data ~= '' then
+                out['Content-Type'] = errorContentType(data)
             end
             answerOnce(function()
                 res.writeHead(status, out)
