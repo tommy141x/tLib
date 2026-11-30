@@ -694,3 +694,62 @@ describe("case sensitivity", () => {
     expect(plan).not.toHaveProperty("error");
   });
 });
+
+/**
+ * A resource folder that is a junction, as 305RP's `[tScripts]` is.
+ *
+ * FXServer answers a file read only under a path it mounted as a resource; the
+ * real path behind the junction is no device at all. The gate used to resolve
+ * the binary from the junction's real path, so every read failed there and an
+ * installed engine was reported "not present inside tRadioAI".
+ */
+for (const shape of [POSIX, WINDOWS]) {
+  describe(`${shape.label}: a resource folder that is a junction`, () => {
+    const mounted = shape.at("tRadioAI");
+    const real =
+      shape.platform === "win32"
+        ? win32.join("D:", "Dev", "FiveM", "scripts", "tRadioAI")
+        : "/home/dev/scripts/tRadioAI";
+    const piperTail = shape.piper.slice(mounted.length);
+    const piperDir = shape.join(shape.piper, "..");
+
+    function junctionProbes(pointsOut = false): Probes {
+      const insideMount = (target: string) =>
+        target === mounted || target.startsWith(mounted + shape.sep);
+      const noDevice = (target: string) => {
+        if (!insideMount(target)) {
+          throw new Error(
+            `Filesystem permission check for fs.read on '${target}' - no device found`
+          );
+        }
+      };
+      return probesFor(shape, {
+        resourcePath: (resource) => (resource === "tRadioAI" ? mounted : ""),
+        realpath: (target) => {
+          noDevice(target);
+          if (target === mounted) return real;
+          if (target === shape.piper) return pointsOut ? OUTSIDE(shape) : real + piperTail;
+          if (target === piperDir) return real + piperDir.slice(mounted.length);
+          throw new Error(`ENOENT: ${target}`);
+        },
+        isFile: (target) => {
+          noDevice(target);
+          return target === shape.piper;
+        },
+      });
+    }
+
+    it("resolves the engine and runs it from the mounted path", () => {
+      const cwd = `server/bin/${shape.platform === "win32" ? "win" : "linux"}/piper`;
+      const plan = resolveSpawn("tRadioAI", { program: "piper", args: [], cwd }, junctionProbes());
+      expect(plan).not.toHaveProperty("error");
+      expect((plan as Answer).binary).toBe(shape.piper);
+      expect((plan as Answer).cwd).toBe(piperDir);
+    });
+
+    it("still refuses a link inside it that points out of the resource", () => {
+      const plan = resolveSpawn("tRadioAI", { program: "piper", args: [] }, junctionProbes(true));
+      expect((plan as Answer).error).toContain("not present inside tRadioAI");
+    });
+  });
+}

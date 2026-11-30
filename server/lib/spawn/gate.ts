@@ -47,7 +47,10 @@ export interface Probes {
 
 export interface Resolved {
   program: string;
-  /** Absolute, realpath'd, proven inside the caller's resource directory. */
+  /**
+   * Absolute, proven inside the caller's resource directory, and expressed under
+   * the path the engine mounted it at (see `contained`).
+   */
   binary: string;
   argv: string[];
   cwd: string;
@@ -235,13 +238,23 @@ function matchInvocation(shape: Invocation, tokens: readonly string[]): Matched 
  * `tRadio/../tCAD/x` before normalisation, and a symlink resolving to
  * `/usr/bin/bash` after it. This is the only thing standing between "tLib may
  * spawn" and "any resource may run anything".
+ *
+ * The target is resolved from `root` as the engine reports it, and the answer is
+ * given back under that same `root`, never under `realRoot`. FXServer grants file
+ * access per resource, on the path it mounted. When the resource folder is a
+ * junction or symlink (305RP's `[tScripts]` is one), `realRoot` is outside every
+ * mount: reading anything under it fails with "no device found", and the gate
+ * reported a binary that was there as "not present". Resolving from `root`
+ * keeps every read inside the mount; containment is still proven on the real
+ * paths, so a link inside the resource that points out is refused as before.
+ * With no link in `root` the two forms are the same path.
  */
 function contained(probes: Probes, root: string, relative: string): string {
   try {
     const realRoot = probes.realpath(root);
-    const target = probes.realpath(probes.resolve(realRoot, relative));
+    const target = probes.realpath(probes.resolve(root, relative));
     if (target !== realRoot && !target.startsWith(realRoot + probes.sep)) return "";
-    return target;
+    return target === realRoot ? root : probes.join(root, target.slice(realRoot.length));
   } catch {
     return "";
   }
@@ -268,7 +281,7 @@ function pickPath(probes: Probes, root: string, candidates: readonly string[]): 
 const LOADER_NAME = "ld-linux-x86-64.so.2";
 
 interface BundledLoader {
-  /** Absolute, realpath'd, proven inside the caller's resource directory. */
+  /** Absolute, proven inside the caller's resource directory, as `contained` returns it. */
   path: string;
   /** What `--library-path` is given, for a binary the gate has already resolved. */
   searchPath(binary: string): string;
