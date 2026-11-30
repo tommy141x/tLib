@@ -185,13 +185,20 @@ try {
   }
   console.log(`baseline: green\n`);
 
+  // The anchors are written with `\n`, and a Windows checkout has gate.ts in CRLF:
+  // every multi-line anchor then read as "no longer present" without the code
+  // having changed, and four refusals went unproven. Match in the file's own EOL.
+  const eol = original.includes("\r\n") ? "\r\n" : "\n";
+  const inFileEol = (text: string) => text.split("\n").join(eol);
+
   for (const mutation of MUTATIONS) {
-    if (!original.includes(mutation.from)) {
+    const from = inFileEol(mutation.from);
+    if (!original.includes(from)) {
       console.log(`✗ ${mutation.name}: anchor no longer present in gate.ts`);
       bad++;
       continue;
     }
-    writeFileSync(GATE, original.replace(mutation.from, mutation.to));
+    writeFileSync(GATE, original.replace(from, inFileEol(mutation.to)));
     const broken = failures();
     if (broken.length === 0) {
       console.log(`✗ ${mutation.name}: removing this check broke NOTHING — ${mutation.proves}`);
