@@ -84,7 +84,11 @@ describe("serving", () => {
 
   it("hands back output from a cursor that survives discards", async () => {
     const host = quiet();
-    host.serve(plan("console.log('loading model'); console.error('warning: slow')"), "tFixture", "x");
+    host.serve(
+      plan("console.log('loading model'); console.error('warning: slow')"),
+      "tFixture",
+      "x"
+    );
     await until(() => {
       const report = JSON.parse(host.output("tFixture", "x", 0)) as { lines: unknown[] };
       return report.lines.length >= 2;
@@ -294,7 +298,9 @@ describe("duplex (bytes) mode", () => {
 
   it("still reaps a duplex child on its owner's stop", async () => {
     const host = quiet();
-    const started = JSON.parse(host.serve(plan(ECHO), "tFixture", "duplex", "bytes")) as { pid: number };
+    const started = JSON.parse(host.serve(plan(ECHO), "tFixture", "duplex", "bytes")) as {
+      pid: number;
+    };
     expect(host.killAll("tFixture")).toBe(1);
     expect(await until(() => !alive(started.pid))).toBe(true);
   });
