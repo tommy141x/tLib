@@ -87,6 +87,7 @@ Marketplace and community-config requests also carry an `X-FiveM-Server` id: a o
 - When an admin with `tlib.admin` browses or likes configs, the request carries their Rockstar licence id, so each person counts once.
 - Publishing a config from tLS sends your server's project name, the publisher's player name and their Discord, Rockstar licence, FiveM and Steam ids (whichever they have) to timmygstudios.com, so the listing has a name and moderators can act on abuse.
 - Publishing from tUnit sends the project name, the publisher's player name and their Rockstar licence id.
+- We keep the publisher and like ids for as long as the config or like exists. Email support@timmygstudios.com to have them deleted sooner.
 - tLib asks api.ipify.org for your server's public IP to build the address it gives players for its web and realtime listeners. Nothing from that lookup is sent to us; set `tlib_http_public_url` and `tlib_realtime_public_url` to skip it.
 </Callout>
 
