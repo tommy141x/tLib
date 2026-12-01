@@ -172,8 +172,14 @@ export function parseGalleryCli(argv: readonly string[], defaultOut: string): Ga
  * Chromium from the Playwright browser cache, newest build first.
  */
 export function findChromium(): string | null {
-  const base = join(homedir(), "AppData", "Local", "ms-playwright");
-  if (existsSync(base)) {
+  // PLAYWRIGHT_BROWSERS_PATH first: Playwright itself honours it, and a machine that keeps its
+  // browser cache off the system drive (D:/Caches/ms-playwright here) had no Chromium found,
+  // so the gallery wrote HTML pages and no PNGs.
+  for (const base of [
+    process.env.PLAYWRIGHT_BROWSERS_PATH,
+    join(homedir(), "AppData", "Local", "ms-playwright"),
+  ]) {
+    if (!base || !existsSync(base)) continue;
     const builds = readdirSync(base)
       .filter((d) => d.startsWith("chromium-"))
       .sort((a, b) => Number.parseInt(b.slice(9), 10) - Number.parseInt(a.slice(9), 10));
@@ -254,14 +260,6 @@ export function renderHudGallery(opts: HudGalleryOptions): GalleryResult {
     const width = Math.ceil((scan.width ?? fallback.width) * scan.defaultScale) + padding * 2;
     const height = Math.ceil((scan.height ?? fallback.height) * scan.defaultScale) + padding * 2;
 
-    for (const name of readdirSync(opts.outDir)) {
-      if (name.startsWith(`${layout}--`) && name.endsWith(".png")) {
-        unlinkSync(join(opts.outDir, name));
-      }
-    }
-    rmSync(join(opts.outDir, layout), { recursive: true, force: true });
-    rmSync(join(opts.outDir, "index.html"), { force: true });
-
     for (const state of opts.states) {
       const html = page({
         ui,
@@ -332,6 +330,20 @@ export function renderHudGallery(opts: HudGalleryOptions): GalleryResult {
     log(`  ${shots.length - failed.length}/${shots.length} shots at ${scale}x`);
     // Only once the shots are taken — with no Chromium the pages ARE the output.
     rmSync(pagesDir, { recursive: true, force: true });
+    // Stale shots go only after a clean run. Sweeping before shooting meant a run that found no
+    // Chromium, or failed halfway, deleted the previous good PNGs and left nothing behind.
+    if (failed.length === 0) {
+      const fresh = new Set(shots.map((s) => s.file));
+      for (const layout of layouts) {
+        for (const name of readdirSync(opts.outDir)) {
+          const file = join(opts.outDir, name);
+          if (name.startsWith(`${layout}--`) && name.endsWith(".png") && !fresh.has(file))
+            unlinkSync(file);
+        }
+        rmSync(join(opts.outDir, layout), { recursive: true, force: true });
+      }
+      rmSync(join(opts.outDir, "index.html"), { force: true });
+    }
   }
 
   return { outDir: opts.outDir, layouts, shots, failed, chromium };
