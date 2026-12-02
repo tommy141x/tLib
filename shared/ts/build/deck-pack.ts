@@ -23,11 +23,14 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { installDeps, run, step } from "./core.ts";
 
@@ -521,4 +524,52 @@ export function packDeckPlugin(
   );
 
   return { published: paths.published, bytes, sha256, changed };
+}
+
+/**
+ * Run Elgato's validator over the PUBLISHED bundle, unpacked into a temp folder.
+ *
+ * It used to validate the source `.sdPlugin`, whose `bin/` is build output: `plugin.js`
+ * comes from rollup and `plugin.exe` from cargo, and neither is tracked. A clean checkout
+ * therefore always failed with "CodePathWin file not found", and the dev tree passed only
+ * on a leftover binary (found 2026-12-02 in tRadio's gate worktree). The published bundle
+ * is tracked, holds exactly what ships, and deck-stale already ties it to the sources.
+ *
+ * Returns whether the validator accepted it; throws when it could not run at all.
+ * Spawns directly rather than through `run`, which exits the process on failure and
+ * would skip the temp folder's cleanup.
+ */
+export function validatePublishedDeck(cfg: DeckPluginConfig): boolean {
+  const paths = deckPaths(cfg);
+  if (!existsSync(paths.published)) {
+    throw new Error(`no published bundle at ${paths.published} — nothing to validate`);
+  }
+  const exec = (cmd: string, args: string[], cwd: string) =>
+    Bun.spawnSync([cmd, ...args], { cwd, stdout: "inherit", stderr: "inherit" }).exitCode === 0;
+  const execute = (cmd: string, args: string[], cwd: string) => {
+    if (!exec(cmd, args, cwd)) throw new Error(`${cmd} could not unpack ${paths.published}`);
+  };
+  const dir = mkdtempSync(join(tmpdir(), "deck-validate-"));
+  try {
+    // Elgato's pack writes zip64 entries with data descriptors, which fflate cannot read
+    // (it fails with "Out of memory"). bsdtar reads them; GNU tar reads no zip at all, and
+    // Git Bash puts its GNU tar ahead of Windows' bsdtar on PATH, so that one is named.
+    if (process.platform === "linux") execute("unzip", ["-q", paths.published, "-d", dir], dir);
+    else {
+      const tar =
+        process.platform === "win32"
+          ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe")
+          : "tar";
+      execute(tar, ["-xf", paths.published, "-C", dir], dir);
+    }
+    const sdPlugin = join(dir, `${cfg.pluginId}.sdPlugin`);
+    if (!existsSync(sdPlugin)) {
+      throw new Error(`${paths.fileName} holds no ${cfg.pluginId}.sdPlugin folder`);
+    }
+    step(`Validating the published ${paths.fileName}`);
+    // From the plugin folder, so the resource's own pinned @elgato/cli runs.
+    return exec("bunx", ["streamdeck", "validate", sdPlugin], paths.pluginRoot);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
