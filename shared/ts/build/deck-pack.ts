@@ -544,6 +544,17 @@ export function validatePublishedDeck(cfg: DeckPluginConfig): boolean {
   if (!existsSync(paths.published)) {
     throw new Error(`no published bundle at ${paths.published} — nothing to validate`);
   }
+  // The resource's own pinned @elgato/cli. `bunx streamdeck` without it installed would
+  // fetch whatever npm package is called `streamdeck`, which is not Elgato's.
+  const cli = join(
+    paths.pluginRoot,
+    "node_modules",
+    ".bin",
+    process.platform === "win32" ? "streamdeck.exe" : "streamdeck"
+  );
+  if (!existsSync(cli)) {
+    throw new Error(`${cli} is missing — run \`bun install\` in ${paths.pluginRoot} first`);
+  }
   const exec = (cmd: string, args: string[], cwd: string) =>
     Bun.spawnSync([cmd, ...args], { cwd, stdout: "inherit", stderr: "inherit" }).exitCode === 0;
   const execute = (cmd: string, args: string[], cwd: string) => {
@@ -568,7 +579,7 @@ export function validatePublishedDeck(cfg: DeckPluginConfig): boolean {
     }
     step(`Validating the published ${paths.fileName}`);
     // From the plugin folder, so the resource's own pinned @elgato/cli runs.
-    return exec("bunx", ["streamdeck", "validate", sdPlugin], paths.pluginRoot);
+    return exec(cli, ["validate", sdPlugin], paths.pluginRoot);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
