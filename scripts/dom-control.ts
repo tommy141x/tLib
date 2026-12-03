@@ -48,10 +48,13 @@ function runSuite(env: Record<string, string> = {}): Run {
     env: { ...process.env, ...env },
   });
   const output = proc.stdout.toString() + proc.stderr.toString();
-  const failures = [...output.matchAll(/^\(fail\) (.+?)(?: \[[\d.]+m?s\])?$/gm)].map((m) =>
-    // bun prints `describe > describe > test`; the table declares the leaf name.
-    m[1]!.split(" > ").pop()!.trim()
+  // Deduped on the full path: bun 1.4.5 repeats every `(fail)` line in an end-of-run
+  // summary (1.4.6 does not), which doubled every measured radius on CI and the gate.
+  const failed = new Set(
+    [...output.matchAll(/^\(fail\) (.+?)(?: \[[\d.]+m?s\])?$/gm)].map((m) => m[1]!.trim())
   );
+  // bun prints `describe > describe > test`; the table declares the leaf name.
+  const failures = [...failed].map((name) => name.split(" > ").pop()!.trim());
   return { exitCode: proc.exitCode ?? 1, output, failures };
 }
 
