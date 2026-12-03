@@ -35,8 +35,8 @@
     "typescript": "7.1.0-beta",
     "unocss": "^66.13.0",
     "unplugin-icons": "^24.0.0",
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
-    "vite-plus": "1.8.0"
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0",
+    "vite-plus": "1.9.0"
   },
   "patchedDependencies": {
     "@zag-js/solid@2.0.0-next.3": "patches/@zag-js%2Fsolid@2.0.0-next.3.patch",
