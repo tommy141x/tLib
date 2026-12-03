@@ -40,8 +40,16 @@ interface Run {
   failures: string[];
 }
 
+// Files are passed in a fixed order rather than as `tests`: bun walks the directory
+// alphabetically on Windows but in readdir order on Linux, and a process-wide halt
+// (spread-arity-verbatim) reddens whatever runs after it, so its radius was 70 on a
+// Windows checkout and 76 in a Linux container for the same commit.
+const SUITE = [...new Bun.Glob("*.test.{ts,tsx}").scanSync({ cwd: resolve(WEB, "tests") })]
+  .sort()
+  .map((file) => `./tests/${file}`);
+
 function runSuite(env: Record<string, string> = {}): Run {
-  const proc = Bun.spawnSync(["bun", "test", "--conditions=browser", "tests"], {
+  const proc = Bun.spawnSync(["bun", "test", "--conditions=browser", ...SUITE], {
     cwd: WEB,
     stdout: "pipe",
     stderr: "pipe",
