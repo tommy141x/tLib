@@ -16,7 +16,7 @@
     "@tanstack/solid-form": "^1.33.6",
     "@unocss/reset": "^66.13.0",
     "clsx": "^2.1.1",
-    "lucide-solid": "^1.85.0",
+    "lucide-solid": "^1.87.0",
     "solid-js": "2.0.4",
     "unocss-merge": "^0.10.0"
   },

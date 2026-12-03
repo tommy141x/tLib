@@ -12,7 +12,7 @@
         "@tanstack/solid-form": "^1.33.6",
         "@unocss/reset": "^66.13.0",
         "clsx": "^2.1.1",
-        "lucide-solid": "^1.85.0",
+        "lucide-solid": "^1.87.0",
         "solid-js": "2.0.4",
         "unocss-merge": "^0.10.0",
       },
@@ -777,7 +777,7 @@
 
     "local-pkg": ["local-pkg@1.2.1", "", { "dependencies": { "mlly": "^1.7.4", "pkg-types": "^2.3.0", "quansync": "^0.2.11" } }, "sha512-++gUqRDEvcnN6Zhqrr+y/CkVEHhlrR96vZn3nZZPYzMcBUyBtTKzB9NadClFIsIVSsu+3i9tfk/erqy9kAmt7Q=="],
 
-    "lucide-solid": ["lucide-solid@1.85.0", "", { "peerDependencies": { "solid-js": "^1.4.7" } }, "sha512-sKK/2wVEa88jOfzweV3a1/09E3QUxhxvmUNodRvczXZLIag4wdBuXcVAWoQSAj6bPb8K5DfFNzBkQOOsmtRc9w=="],
+    "lucide-solid": ["lucide-solid@1.87.0", "", { "peerDependencies": { "solid-js": "^1.4.7" } }, "sha512-R+o8+fHsTk9SLrWnEjS/ctu5sY91136Plp4R7CgcZuXeECZg9CsNf4BBcrCB1l0xZAVMF7HxFXccwiAx93oWXQ=="],
 
     "lz-string": ["lz-string@1.5.0", "", { "bin": { "lz-string": "bin/bin.js" } }, "sha512-h5bgJWpxJNswbU7qCrV0tIKQCaS3blPDrqKWx+QxzuzL1zGUzij9XCWLrSLsJPu5t+eWA/ycetzYAO5IOMcWAQ=="],
 
