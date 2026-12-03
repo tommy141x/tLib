@@ -22,7 +22,7 @@ it("isolates element styles and tokens from other tLib surfaces", () => {
   expect(scopedStyles).toContain(":where(.tlib-menu) button");
   expect(scopedStyles).not.toContain(":root");
   // The first rule, after the file's header comment, is the scoped token block.
-  expect(scopedTokens.replace(/^\s*\/\*[^]*?\*\/\s*/, "")).toStartWith(".tlib-menu {");
+  expect(scopedTokens.replace(/^\s*\/\*[\s\S]*?\*\/\s*/, "")).toStartWith(".tlib-menu {");
 });
 
 // Declarations of one rule, comments and layout stripped, in source order.
@@ -35,7 +35,7 @@ function declarations(source: string, selector: string): string[] {
   const open = sheet.indexOf("{", start);
   const body = sheet.slice(open + 1, sheet.indexOf("}", open));
   return body
-    .replace(/\/\*[^]*?\*\//g, "")
+    .replace(/\/\*[\s\S]*?\*\//g, "")
     .split(";")
     .map((part) => part.trim().replace(/\s+/g, " "))
     .filter(Boolean);
