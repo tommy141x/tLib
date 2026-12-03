@@ -48,22 +48,44 @@ const SUITE = [...new Bun.Glob("*.test.{ts,tsx}").scanSync({ cwd: resolve(WEB, "
   .sort()
   .map((file) => `./tests/${file}`);
 
-function runSuite(env: Record<string, string> = {}): Run {
-  const proc = Bun.spawnSync(["bun", "test", "--conditions=browser", ...SUITE], {
+// A failing expect on a happy-dom node prints the node's whole object graph: 125 MB in
+// 2.6M lines for no-blur-commit on Linux (3.7 KB on Windows). Buffering that through
+// spawnSync, toString and matchAll took this process to 2.7 GB and the CI runner's 3 GB
+// cap OOM-killed it. So only the lines read below are kept, plus a head for diagnostics.
+const KEEP = /^\(fail\) |PLANTED DOM_CONTROL=|matched 0 time\(s\)|is not a known defect/;
+const HEAD = 4000;
+
+async function runSuite(env: Record<string, string> = {}): Promise<Run> {
+  const proc = Bun.spawn(["bun", "test", "--conditions=browser", ...SUITE], {
     cwd: WEB,
     stdout: "pipe",
     stderr: "pipe",
     env: { ...process.env, ...env },
   });
-  const output = proc.stdout.toString() + proc.stderr.toString();
+  const kept: string[] = [];
+  let head = "";
+  const read = async (stream: ReadableStream<Uint8Array>) => {
+    let rest = "";
+    for await (const chunk of stream.pipeThrough(new TextDecoderStream())) {
+      if (head.length < HEAD) head += chunk.slice(0, HEAD - head.length);
+      const lines = (rest + chunk).split("\n");
+      rest = lines.pop() ?? "";
+      for (const line of lines) if (KEEP.test(line)) kept.push(line);
+    }
+    if (KEEP.test(rest)) kept.push(rest);
+  };
+  await Promise.all([read(proc.stdout), read(proc.stderr)]);
+  const exitCode = await proc.exited;
+  const output = `${head}\n...\n${kept.join("\n")}`;
   // Deduped on the full path: bun 1.4.5 repeats every `(fail)` line in an end-of-run
   // summary (1.4.6 does not), which doubled every measured radius on CI and the gate.
+  // Read from `kept` only: the head can end mid-line and invent a truncated test name.
   const failed = new Set(
-    [...output.matchAll(/^\(fail\) (.+?)(?: \[[\d.]+m?s\])?$/gm)].map((m) => m[1]!.trim())
+    [...kept.join("\n").matchAll(/^\(fail\) (.+?)(?: \[[\d.]+m?s\])?$/gm)].map((m) => m[1]!.trim())
   );
   // bun prints `describe > describe > test`; the table declares the leaf name.
   const failures = [...failed].map((name) => name.split(" > ").pop()!.trim());
-  return { exitCode: proc.exitCode ?? 1, output, failures };
+  return { exitCode, output, failures };
 }
 
 let bad = 0;
@@ -75,7 +97,7 @@ const say = (ok: boolean, line: string) => {
 // 0. The baseline must be GREEN: a suite that is already failing reddens the
 // named tests whatever is planted.
 {
-  const base = runSuite();
+  const base = await runSuite();
   say(base.exitCode === 0, `baseline is green (exit ${base.exitCode})`);
   if (base.exitCode !== 0) {
     console.error(base.output);
@@ -90,7 +112,7 @@ const say = (ok: boolean, line: string) => {
 // 1. The broken-gate drill. `drill-cannot-match`'s `find` is not in the file, so
 // the preload MUST throw rather than hand the suite an unpatched module.
 {
-  const drill = runSuite({ DOM_CONTROL: "drill-cannot-match" });
+  const drill = await runSuite({ DOM_CONTROL: "drill-cannot-match" });
   const refused = drill.exitCode !== 0 && /matched 0 time\(s\)/.test(drill.output);
   say(refused, "broken-gate drill: an unmatchable substitution REFUSES to run");
   if (!refused) console.error(drill.output.slice(0, 4000));
@@ -98,7 +120,7 @@ const say = (ok: boolean, line: string) => {
 
 // 2. An unknown name is refused rather than silently ignored
 {
-  const unknown = runSuite({ DOM_CONTROL: "no-such-defect" });
+  const unknown = await runSuite({ DOM_CONTROL: "no-such-defect" });
   const refused = unknown.exitCode !== 0 && /is not a known defect/.test(unknown.output);
   say(refused, "an unknown DOM_CONTROL name REFUSES to run");
 }
@@ -106,7 +128,7 @@ const say = (ok: boolean, line: string) => {
 // 3. Each real defect reddens EXACTLY what it declares
 for (const [name, defect] of Object.entries(DOM_CONTROL_DEFECTS)) {
   if (defect.reddens.length === 0) continue; // the drill, handled above
-  const run = runSuite({ DOM_CONTROL: name });
+  const run = await runSuite({ DOM_CONTROL: name });
 
   // A file the suite never imports cannot be patched, and a green control then
   // reads as "the defect did not matter" when it means "never applied". The
