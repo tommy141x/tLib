@@ -158,7 +158,15 @@ export function installTelemetry(): void {
         ...c,
         convar: TELEMETRY_CONVAR,
         queued: store.size(),
-        transport: { eventsStopped: transport.state().events.permanentlyStopped },
+        // `tlib_telemetry_status` is where a transport failure is now reported: every
+        // line the transport logs is DEBUG, because an operator can do nothing about any
+        // of them and one who could read them switched diagnostics off to stop them.
+        transport: {
+          eventsParked: transport.state().events.parkedReason,
+          eventsRetryInSec: transport.state().events.parkedReason
+            ? Math.max(0, Math.round((transport.state().events.parkedUntil - Date.now()) / 1000))
+            : null,
+        },
       });
     } catch (e) {
       return JSON.stringify({

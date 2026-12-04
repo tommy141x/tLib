@@ -20,7 +20,7 @@ export const BREAKER_BASE_COOLDOWN_MS = 60_000;
 export const BREAKER_MAX_COOLDOWN_MS = 3_600_000;
 
 /**
- * Consecutive no-response failures before the sender stops for the session.
+ * Consecutive no-response failures before the sender parks.
  *
  * A refusal tells us retrying is pointless; a connection that never completes
  * tells us nothing, so before this the breaker just kept doubling and logged one
@@ -29,6 +29,24 @@ export const BREAKER_MAX_COOLDOWN_MS = 3_600_000;
  * short enough that a server firewalled outbound stops talking about it.
  */
 export const UNREACHABLE_FAILURES_BEFORE_STOP = 10;
+
+/**
+ * How long the sender parks after a refusal or a run of silences, and the cap it
+ * doubles to.
+ *
+ * It PARKS; it does not stop. Stopping for the session was wrong in both reported
+ * directions. A 403 is a scope missing from the key WE ship, fixed by us at the ingest
+ * with nothing for the operator to do — and under a session-long stop the fix reached
+ * nobody until every customer happened to restart. A run of `HTTP 0` is a network that
+ * comes back. One customer's answer to the log line was to switch telemetry off, which
+ * costs us the diagnostics and costs him nothing, so the line is now DEBUG and the
+ * recovery is automatic.
+ *
+ * An hour, doubling to twelve: a parked sender costs one request per park, and twelve
+ * hours is inside the window a server stays up.
+ */
+export const PARK_BASE_MS = 3_600_000;
+export const PARK_MAX_MS = 43_200_000;
 
 /** How long one request may stay open before it is treated as failed. */
 export const REQUEST_TIMEOUT_MS = 15_000;
@@ -44,7 +62,7 @@ export type TransportVerdict =
   | "breaker-open"
   | "in-flight"
   | "failed"
-  | "permanent";
+  | "parked";
 
 interface Breaker {
   consecutiveFailures: number;
@@ -52,8 +70,13 @@ interface Breaker {
   consecutiveUnreachable: number;
   openUntil: number;
   cooldownMs: number;
-  /** Set once a refusal arrives that retrying cannot fix. Never cleared. */
-  permanentlyStopped: string | null;
+  /**
+   * Why the sender is parked, and when it next tries. Cleared by a success, so a scope
+   * added to the key at our end or a network that comes back resumes on its own.
+   */
+  parkedReason: string | null;
+  parkedUntil: number;
+  parkMs: number;
   inFlight: boolean;
 }
 
@@ -63,7 +86,9 @@ function newBreaker(): Breaker {
     consecutiveUnreachable: 0,
     openUntil: 0,
     cooldownMs: BREAKER_BASE_COOLDOWN_MS,
-    permanentlyStopped: null,
+    parkedReason: null,
+    parkedUntil: 0,
+    parkMs: PARK_BASE_MS,
     inFlight: false,
   };
 }
@@ -199,6 +224,30 @@ export function createTransport(opts: TransportOptions): Transport {
     b.consecutiveUnreachable = 0;
     b.openUntil = 0;
     b.cooldownMs = BREAKER_BASE_COOLDOWN_MS;
+    b.parkedReason = null;
+    b.parkedUntil = 0;
+    b.parkMs = PARK_BASE_MS;
+  }
+
+  /**
+   * Stop trying for a while and say so once, at DEBUG.
+   *
+   * The queued batch is dropped: nothing accepted it, and a queue that cannot drain
+   * spends the session evicting newer events to hold older ones. The park is what makes
+   * that bounded rather than permanent.
+   */
+  function park(b: Breaker, reason: string): void {
+    const wait = b.parkMs;
+    b.parkedReason = reason;
+    b.parkedUntil = now() + wait;
+    b.parkMs = Math.min(b.parkMs * 2, PARK_MAX_MS);
+    b.consecutiveFailures = 0;
+    b.consecutiveUnreachable = 0;
+    log(
+      `diagnostics paused for ${Math.round(wait / 60000)} min: ${reason}. ` +
+        "Nothing on this server needs changing and it will try again on its own.",
+      1
+    );
   }
 
   function onFailure(
@@ -223,17 +272,23 @@ export function createTransport(opts: TransportOptions): Transport {
     }
   }
 
-  /** Refusals no amount of retrying fixes. */
-  function permanentReason(status: number): string | null {
-    if (status === 401) return "the ingest credential was refused (401)";
-    if (status === 403) return "the ingest credential lacks the analytics:ingest scope (403)";
-    if (status === 404) return "the endpoint does not exist (404)";
+  /**
+   * Refusals that retrying on this minute's cadence cannot fix — all three are about the
+   * credential or the route tLib itself ships, so all three are OURS. Said that way on
+   * purpose: the 403 was read by a customer as something wrong with his server, and the
+   * only thing he could do about it was switch diagnostics off.
+   */
+  function parkReason(status: number): string | null {
+    if (status === 401) return "the key we ship was refused by our ingest (401) — ours to fix";
+    if (status === 403)
+      return "the key we ship is missing the analytics:ingest scope at our ingest (403) — ours to fix";
+    if (status === 404) return "our ingest endpoint answered 404 — ours to fix";
     return null;
   }
 
   function flushEvents(): TransportVerdict {
     const b = breaker;
-    if (b.permanentlyStopped) return "permanent";
+    if (b.parkedReason && now() < b.parkedUntil) return "parked";
     if (!opts.enabled()) return "disabled";
     const key = readCredential();
     if (!key) {
@@ -306,12 +361,9 @@ export function createTransport(opts: TransportOptions): Transport {
           onSuccess(b);
           return;
         }
-        const permanent = permanentReason(status);
-        if (permanent) {
-          b.permanentlyStopped = permanent;
-          log(`diagnostics disabled for this session: ${permanent}`, 3);
-          // Dropped rather than returned: a batch nothing will ever accept is a
-          // queue that can never drain.
+        const refused = parkReason(status);
+        if (refused) {
+          park(b, refused);
           return;
         }
         // Status 0 is performPost's own 15s timeout or a thrown
@@ -320,17 +372,11 @@ export function createTransport(opts: TransportOptions): Transport {
         // verdict — which is why it needs a count of its own to give up on.
         b.consecutiveUnreachable = status <= 0 ? b.consecutiveUnreachable + 1 : 0;
         if (b.consecutiveUnreachable >= UNREACHABLE_FAILURES_BEFORE_STOP) {
-          b.permanentlyStopped = `the ingest never answered (${b.consecutiveUnreachable} attempts, no HTTP response)`;
-          log(
-            `diagnostics disabled for this session: ${b.permanentlyStopped}. Something ` +
-              `between this server and ${opts.baseUrl()} is dropping the connection — outbound ` +
-              "HTTPS, DNS, or a host firewall. Nothing was ever delivered, and queued events " +
-              "are discarded from here on. Restart the resource once the network is fixed, or " +
-              "'set tlib_telemetry false' to stop opting in.",
-            3
+          park(
+            b,
+            `our ingest never answered in ${b.consecutiveUnreachable} attempts, so something ` +
+              `between this server and ${opts.baseUrl()} is dropping the connection`
           );
-          // Dropped for the same reason a 401 batch is: a queue that can never
-          // drain spends the session evicting newer events to hold older ones.
           return;
         }
         opts.store.returnEvents(batch);

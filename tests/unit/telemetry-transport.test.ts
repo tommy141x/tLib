@@ -11,8 +11,10 @@
  *      interval into unbounded concurrency;
  *   2. a bounded number of attempts while the sink is down — otherwise "the
  *      website is down for a day" is 1,440 requests per customer server;
- *   3. a refusal that retrying cannot fix stops permanently — 401/403/404 —
- *      otherwise a missing credential IS the retry storm;
+ *   3. a refusal that retrying cannot fix parks the sender — 401/403/404 — otherwise a
+ *      missing credential IS the retry storm. It parks and does not stop: 401/403/404 are
+ *      all faults in the key or the route WE ship, so a session-long stop meant our own
+ *      fix reached nobody until every customer happened to restart;
  *   4. a refusal that cannot be fixed by retrying drops its batch rather than
  *      requeueing it, otherwise the queue can never drain and the ring spends
  *      the session evicting newer events to hold events nothing will accept.
@@ -30,6 +32,7 @@ import {
   BREAKER_MAX_COOLDOWN_MS,
   createTransport,
   FAILURES_BEFORE_OPEN,
+  PARK_BASE_MS,
   type PostFn,
   TLIB_ANALYTICS_KEY,
   UNREACHABLE_FAILURES_BEFORE_STOP,
@@ -48,6 +51,9 @@ function harness(opts: { enabled?: boolean; credential?: string; install?: strin
   const pending: Array<(status: number, body: string, headers: Record<string, string>) => void> =
     [];
   const logs: string[] = [];
+  // Levels too: a transport failure the operator can do nothing about must not reach a
+  // level the console prints, and the last version of this suite could not tell.
+  const levels: number[] = [];
   const store = createStore(() => now);
 
   const post: PostFn = (url, body, headers, done) => {
@@ -63,7 +69,10 @@ function harness(opts: { enabled?: boolean; credential?: string; install?: strin
     credential: () => opts.credential ?? "test-key",
     now: () => now,
     post,
-    log: (line) => logs.push(line),
+    log: (line, level) => {
+      logs.push(line);
+      levels.push(level ?? 2);
+    },
   });
 
   return {
@@ -71,6 +80,7 @@ function harness(opts: { enabled?: boolean; credential?: string; install?: strin
     transport,
     sent,
     logs,
+    levels,
     advance: (ms: number) => {
       now += ms;
     },
@@ -287,42 +297,103 @@ describe("the breaker", () => {
   });
 });
 
-describe("permanent refusals", () => {
+describe("refusals park the sender, and it heals itself", () => {
   for (const status of [401, 403, 404]) {
-    test(`HTTP ${status} stops for the session rather than retrying`, () => {
+    test(`HTTP ${status} parks rather than stopping for the session`, () => {
       const h = harness();
       h.store.accept(0, [event(1)]);
       h.transport.flush();
       h.answer(status);
-      expect(h.transport.state().events.permanentlyStopped).toBeTruthy();
-      expect(h.transport.flush().events).toBe("permanent");
-      // And the batch is DROPPED rather than requeued. A permanently refused
-      // batch in the queue is a queue that can never drain and a ring that
-      // spends the session evicting newer events to hold events nothing will
-      // ever accept.
+      expect(h.transport.state().events.parkedReason).toBeTruthy();
+      expect(h.transport.flush().events).toBe("parked");
+      // The batch is DROPPED rather than requeued. A refused batch in the queue is a
+      // queue that can never drain and a ring that spends the session evicting newer
+      // events to hold events nothing accepted.
       expect(h.store.size().events).toBe(0);
+      // All three are ours, and the line says so: a customer read the 403 as a fault on
+      // his own server and switched diagnostics off, which is the one outcome that costs
+      // us anything.
+      expect(h.logs.join("\n")).toContain("ours to fix");
+      expect(Math.max(...h.levels)).toBe(1);
     });
   }
 
-  test(`${UNREACHABLE_FAILURES_BEFORE_STOP} answers that never arrive also stop, and say what to check`, () => {
-    // Property 3 above, for the case a status code cannot express. A sink that
-    // TIMES OUT reports status 0 forever, so without this the breaker just
-    // doubled to its hour cap and logged one line an hour for the life of the
-    // server — the shape a customer reported.
+  // The property the session-long stop did not have. 403 was a scope missing from the key
+  // we ship: adding it is a change at OUR ingest, and until this the fix reached an install
+  // only when its operator happened to restart the resource.
+  test("a park expires and a now-accepted batch clears it, with no restart", () => {
+    const h = harness();
+    h.store.accept(0, [event(1)]);
+    h.transport.flush();
+    h.answer(403);
+    expect(h.transport.flush().events).toBe("parked");
+
+    h.advance(PARK_BASE_MS);
+    h.store.accept(0, [event(2)]);
+    expect(h.transport.flush().events).toBe("sent");
+    h.answer(200);
+    expect(h.transport.state().events.parkedReason).toBeNull();
+
+    // And it is fully recovered, not merely unparked once.
+    h.store.accept(0, [event(3)]);
+    expect(h.transport.flush().events).toBe("sent");
+  });
+
+  test("a second park waits longer than the first", () => {
+    const h = harness();
+    h.store.accept(0, [event(1)]);
+    h.transport.flush();
+    h.answer(403);
+
+    h.advance(PARK_BASE_MS);
+    h.store.accept(0, [event(2)]);
+    expect(h.transport.flush().events).toBe("sent");
+    h.answer(403);
+
+    // One base park is no longer enough to wake it: a sink that keeps refusing is asked
+    // less and less often, rather than once an hour for the life of the server.
+    h.advance(PARK_BASE_MS);
+    h.store.accept(0, [event(3)]);
+    expect(h.transport.flush().events).toBe("parked");
+    h.advance(PARK_BASE_MS);
+    expect(h.transport.flush().events).toBe("sent");
+  });
+
+  test(`${UNREACHABLE_FAILURES_BEFORE_STOP} answers that never arrive park too, and name the hop`, () => {
+    // The case a status code cannot express. A sink that TIMES OUT reports status 0
+    // forever, so without this the breaker just doubled to its hour cap and logged one
+    // line an hour for the life of the server — the shape a customer reported.
     const h = harness();
     for (let i = 0; i < UNREACHABLE_FAILURES_BEFORE_STOP; i += 1) {
+      h.advance(BREAKER_MAX_COOLDOWN_MS);
       h.store.accept(0, [event(i)]);
       expect(h.transport.flush().events).toBe("sent");
       h.answer(0);
-      h.advance(BREAKER_MAX_COOLDOWN_MS);
     }
-    expect(h.transport.state().events.permanentlyStopped).toBeTruthy();
-    expect(h.transport.flush().events).toBe("permanent");
-    // Dropped, not requeued — the fourth property.
+    expect(h.transport.state().events.parkedReason).toBeTruthy();
+    expect(h.transport.flush().events).toBe("parked");
     expect(h.store.size().events).toBe(0);
-    const said = h.logs.join("\n");
-    expect(said).toContain("https://example.invalid");
-    expect(said).toContain("tlib_telemetry false");
+    expect(h.logs.join("\n")).toContain("https://example.invalid");
+    // Nothing tells the operator to turn diagnostics off any more: that was the
+    // instruction a customer followed, and it costs us the diagnostics.
+    expect(h.logs.join("\n")).not.toContain("tlib_telemetry false");
+    expect(Math.max(...h.levels)).toBe(1);
+  });
+
+  test("a network that comes back resumes on its own after the park", () => {
+    const h = harness();
+    for (let i = 0; i < UNREACHABLE_FAILURES_BEFORE_STOP; i += 1) {
+      h.advance(BREAKER_MAX_COOLDOWN_MS);
+      h.store.accept(0, [event(i)]);
+      h.transport.flush();
+      h.answer(0);
+    }
+    expect(h.transport.flush().events).toBe("parked");
+    h.advance(PARK_BASE_MS);
+    h.store.accept(0, [event(99)]);
+    expect(h.transport.flush().events).toBe("sent");
+    h.answer(200);
+    expect(h.transport.state().events.parkedReason).toBeNull();
   });
 
   test("one 500 in the middle resets the unreachable count, because the sink answered", () => {
@@ -339,15 +410,16 @@ describe("permanent refusals", () => {
     h.advance(BREAKER_MAX_COOLDOWN_MS);
     h.transport.flush();
     h.answer(0);
-    expect(h.transport.state().events.permanentlyStopped).toBeNull();
+    expect(h.transport.state().events.parkedReason).toBeNull();
   });
 
-  test("it says why, once, on the server console", () => {
+  test("it says why, once, and never above DEBUG", () => {
     const h = harness();
     h.store.accept(0, [event(1)]);
     h.transport.flush();
     h.answer(401);
     expect(h.logs.join("\n")).toContain("401");
+    expect(h.levels.every((l) => l === 1)).toBe(true);
   });
 });
 

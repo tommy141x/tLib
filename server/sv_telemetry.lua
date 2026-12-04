@@ -156,8 +156,12 @@ RegisterCommand('tlib_telemetry_status', function(src)
         lines[#lines + 1] = ('queued: %s events'):format(tostring(decoded.queued.events))
     end
     if type(decoded.transport) == 'table' then
-        if decoded.transport.eventsStopped then
-            lines[#lines + 1] = ('analytics sink stopped: %s'):format(decoded.transport.eventsStopped)
+        if decoded.transport.eventsParked then
+            lines[#lines + 1] = ('analytics sink paused: %s'):format(decoded.transport.eventsParked)
+            if type(decoded.transport.eventsRetryInSec) == 'number' then
+                lines[#lines + 1] = ('retries in: %d min'):format(
+                    math.floor(decoded.transport.eventsRetryInSec / 60))
+            end
         end
     end
     for _, line in ipairs(lines) do
