@@ -184,31 +184,40 @@ local function check(opts)
         end)
     end
 
-    --- Refuse an address we cannot dial, and say so ONCE.
+    --- Refuse an address we cannot dial, and say so once -- only if no usable one
+    --- ever arrives.
     ---
-    --- Silence was the old behaviour for an empty string and it is the wrong
-    --- half of the lesson: the consumer never hears back, its status sits on
-    --- "checking" forever, and nothing in the log connects that to the address.
-    --- A line naming the event and the offending value turns it into a
-    --- five-second fix in the resource that fired it.
+    --- Silence was the old behaviour for an empty string and it is the wrong half
+    --- of the lesson: the consumer never hears back, its status sits on "checking"
+    --- forever, and nothing in the log connects that to the address. But an
+    --- unresolved address is also the NORMAL state at boot. `waitEvent` fires
+    --- whenever the consumer has a value, including the provisional one it holds
+    --- before public-address detection answers, and the real address arrives a
+    --- moment later and runs the check. Saying so at the moment it happens
+    --- therefore prints a coloured paragraph about a server that is fine: two
+    --- unrelated customers screenshotted this exact line as their fault, and the
+    --- line's own last sentence was "nothing is broken here".
     ---
-    --- Deduplicated per value: `waitEvent` can fire on every address
-    --- re-resolution, and a warning repeating each time is one an operator
-    --- learns to scroll past.
-    local warned = {}
+    --- So it waits. If a usable address turns up the operator hears nothing,
+    --- because nothing happened. If none ever does, one plain line says the check
+    --- did not run and names the last value seen -- which is still the only thing
+    --- that connects a consumer stuck on "checking" to its address.
+    local SKIPPED_GRACE_MS = 60000
+    local accepted, lastRejected, waiting = false, nil, false
     local function accept(url, source)
         local base = usableBase(url)
-        if base then return base end
-        local shown = type(url) == 'string' and url or type(url)
-        local key = source .. '\0' .. tostring(shown)
-        if not warned[key] then
-            warned[key] = true
-            print(('^3[tLib] healthcheck: %s gave %q, which is not an absolute http(s) URL — ' ..
-                'skipping the check rather than requesting a relative path, which FiveM ' ..
-                'resolves to fivem://local/ and then refuses. Nothing is broken here; the ' ..
-                'address was not resolved when the check was asked to run.^0')
-                :format(source, tostring(shown)))
-        end
+        if base then accepted = true; return base end
+        lastRejected = ('%s gave %q'):format(source, tostring(type(url) == 'string' and url or type(url)))
+        if waiting then return nil end
+        waiting = true
+        CreateThread(function()
+            Wait(SKIPPED_GRACE_MS)
+            if accepted then return end
+            print(('[tLib] healthcheck: not run. %s, which is not an absolute http(s) URL, and no ' ..
+                'usable one followed within %ds. Nothing was checked and nothing else is affected; ' ..
+                'a status that still reads "checking" is this.')
+                :format(lastRejected, SKIPPED_GRACE_MS / 1000))
+        end)
         return nil
     end
 
