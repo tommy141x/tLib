@@ -51,7 +51,7 @@ export type WriteResourceFileResult = true | string;
 // `relative` is resolved against the resource root and must stay inside it.
 // `resourceName` is a NAME, not a path: a separator would let a caller point
 // GetResourcePath at a sibling directory by relative name.
-function resolveWithinResource(resourceName: unknown, relative: unknown): string | null {
+export function resolveWithinResource(resourceName: unknown, relative: unknown): string | null {
   if (typeof relative !== "string" || relative.length === 0) return null;
   if (relative.includes("\0")) return null;
   // path.resolve follows the host OS. On Linux a backslash is an ordinary filename
