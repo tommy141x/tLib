@@ -100,7 +100,10 @@ export function loadsIngressDoor(
       }
       if (typeof entry !== "string") return true;
       // `@tLib/...` as written, any separator, any casing of the resource name.
-      if (typeof entry === "string" && entry.replace(/\\/g, "/").toLowerCase().endsWith(INGRESS_DOOR_SUFFIX))
+      if (
+        typeof entry === "string" &&
+        entry.replace(/\\/g, "/").toLowerCase().endsWith(INGRESS_DOOR_SUFFIX)
+      )
         return true;
     }
   }
