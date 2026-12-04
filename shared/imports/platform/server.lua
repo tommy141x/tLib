@@ -224,9 +224,17 @@ end
 
 --- Also answer exports sent to a resource name this resource used to have.
 --- Order-independent with respect to `wrapExport`; see the client twin.
+--- On our stop the cache-clear event is raised for each legacy name too; see
+--- the client twin for why a restart otherwise leaves callers on dead refs.
 function platform.publishExportsAs(legacyResource)
     if type(legacyResource) ~= "string" or legacyResource == "" then return end
     if _legacyNames[legacyResource] then return end
+    if next(_legacyNames) == nil then
+        AddEventHandler("onResourceStop", function(resource)
+            if resource ~= GetCurrentResourceName() then return end
+            for name in pairs(_legacyNames) do TriggerEvent("onServerResourceStop", name) end
+        end)
+    end
     _legacyNames[legacyResource] = true
     for name, fn in pairs(_published) do answerAs(legacyResource, name, fn) end
 end

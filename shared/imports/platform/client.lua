@@ -482,11 +482,27 @@ end
 --- registered across many files, sometimes in a loop, so demanding an order
 --- would be a trap that only shows up as a missing export on a customer's
 --- server.
+---
+--- Callers drop a cached export only on onClientResourceStop for the name they
+--- called, and the engine raises it with OUR name, so after a restart every
+--- legacy-name caller (core_cinematics calls `exports['tELS']`) holds dead refs.
+--- The server twin raises the legacy stop from its onResourceStop. The client
+--- must not: it did (0b1adac), and on a tLib restart tLS raising it while its
+--- sibling dependents were being torn down in the same batch hung the client
+--- ("script deadloop", 305RP 2026-12-03, stack tRadio <- core_cinematics <-
+--- tLS: activated <- tLS: onResourceStop; both handlers were trivial, so the
+--- hang was entering runtimes mid-teardown). So it is raised on the way UP, a
+--- tick after we publish: before anyone can reach the new instance through a
+--- stale ref, with nothing being stopped. A resource that stops for good
+--- leaves its callers' refs dead, but GetResourceState then says so.
 function platform.publishExportsAs(legacyResource)
     if type(legacyResource) ~= "string" or legacyResource == "" then return end
     if _legacyNames[legacyResource] then return end
     _legacyNames[legacyResource] = true
     for name, fn in pairs(_published) do answerAs(legacyResource, name, fn) end
+    Citizen.SetTimeout(0, function()
+        TriggerEvent('onClientResourceStop', legacyResource)
+    end)
 end
 
 --- Registers an export with its body wrapped in a pcall.

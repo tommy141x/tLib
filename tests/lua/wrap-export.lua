@@ -288,6 +288,62 @@ for _, entry in ipairs(SOURCES) do
         platform.wrapExport(CURRENT, 'Quiet', function() return 1 end)
         check(handlerFor(env, '', 'Quiet') == nil, path .. ': an empty legacy name registers nothing')
     end
+
+    -- A restart must clear callers' caches for every legacy name. They drop a
+    -- cached export only on on<Side>ResourceStop for the name they called, and
+    -- the engine raises that with the CURRENT name, so without this every
+    -- old-name caller held dead refs after a restart (seen live with tDB).
+    do
+        local env = host(side)
+        local platform = assert(loadfile(path, 't', env))()
+        local fired = {}
+        env.TriggerEvent = function(event, arg) fired[#fired + 1] = event .. ':' .. tostring(arg) end
+        local stopEvent = side == 'server' and 'onServerResourceStop' or 'onClientResourceStop'
+        local function stop(resource)
+            for _, fn in ipairs(env.handlers['onResourceStop'] or {}) do fn(resource) end
+        end
+
+        stop('tLib')
+        check(#fired == 0, path .. ': with no legacy name, a stop raises nothing')
+
+        platform.publishExportsAs(LEGACY)
+        platform.publishExportsAs(SECOND_RETIRED)
+        stop('someoneElse')
+        check(#fired == 0, path .. ': another resource stopping raises nothing')
+
+        stop('tLib')
+        table.sort(fired)
+        if side == 'server' then
+            check(
+                #fired == 2 and fired[1] == stopEvent .. ':' .. LEGACY and fired[2] == stopEvent .. ':' .. SECOND_RETIRED,
+                path .. ': our stop clears callers\' caches for each legacy name: ' .. table.concat(fired, ', ')
+            )
+        else
+            -- Raising it from a stop handler hung a client during a tLib restart; see client.lua.
+            check(#fired == 0, path .. ': the client raises nothing from its own stop: ' .. table.concat(fired, ', '))
+        end
+    end
+
+    -- The client clears callers' caches on START instead, one tick after the legacy
+    -- name is published: that is before anyone can call the new instance through a
+    -- stale ref, and nothing is being torn down then.
+    if side == 'client' then
+        local env = host(side)
+        local platform = assert(loadfile(path, 't', env))()
+        local fired, queued = {}, {}
+        env.TriggerEvent = function(event, arg) fired[#fired + 1] = event .. ':' .. tostring(arg) end
+        env.Citizen.SetTimeout = function(_, fn) queued[#queued + 1] = fn end
+
+        platform.publishExportsAs(LEGACY)
+        platform.publishExportsAs(LEGACY)
+        check(#fired == 0, path .. ': the start-side clear is deferred, never raised inside publishExportsAs')
+        check(#queued == 1, path .. ': one deferred clear per legacy name, not per call: ' .. #queued)
+        for _, fn in ipairs(queued) do fn() end
+        check(
+            #fired == 1 and fired[1] == 'onClientResourceStop:' .. LEGACY,
+            path .. ': the deferred clear names the legacy resource: ' .. table.concat(fired, ', ')
+        )
+    end
 end
 
 print(('PASS: %d wrapExport guard checks'):format(checks))
