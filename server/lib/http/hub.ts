@@ -151,7 +151,15 @@ Resources may still be available at their direct URLs.</div>`
   return SHELL(serverName, `${body}<footer>${escapeHtml(identity)}</footer>`);
 }
 
-/** 404 for no mount, 502 for a dead upstream. */
+/**
+ * 404 for no mount, 502 for a dead upstream.
+ *
+ * `title` is escaped; **`detail` is interpolated as HTML and is not.** Every caller here
+ * builds it from literals plus `escapeHtml` on the variable parts, which is the contract:
+ * `detail` exists so a message can carry `<code>` around a path. Passing a request-derived
+ * string straight in is an injection, and the compiler cannot tell the difference — the
+ * callers in this file are the worked example.
+ */
 export function renderError(code: number, title: string, detail: string): string {
   return SHELL(
     `${code} ${title}`,

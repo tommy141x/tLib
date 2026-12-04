@@ -58,20 +58,30 @@ describe("what the boot log says about the configuration", () => {
     expect(notices({ tlib_http_port: "7777" })).toEqual([]);
   });
 
-  test("ingress off with a listener names the port, the host's part, and the lines to delete", () => {
+  // Both convars are set and valid, so nothing else in the log looks wrong. The notice has
+  // to carry the contradiction, name which of the two decides the outcome, and end on the
+  // configuration that needs nothing from the host.
+  test("ingress off with a listener is a warning that names the setting that wins", () => {
     const [only, ...rest] = notices({ tlib_http_ingress: "false", tlib_http_port: "7777" });
     expect(rest).toEqual([]);
-    expect(only.level).toBe("info");
-    expect(only.message).toContain("served only on port 7777");
-    expect(only.message).toContain("Your host must have given 7777 to this server");
-    expect(only.message).toContain("delete 'tlib_http_ingress false' and 'tlib_http_port'");
+    expect(only.level).toBe("warn");
+    expect(only.message).toContain("contradict");
+    expect(only.message).toContain("'tlib_http_ingress false' is the one that wins");
+    expect(only.message).toContain("port 7777 is the only door");
+    expect(only.message).toContain("Delete BOTH lines");
   });
 
-  test("ingress off with no listener is the error it always was, and not the info line", () => {
+  test("ingress off with no listener leads with the door that needs nothing from the host", () => {
     const [only, ...rest] = notices({ tlib_http_ingress: "false" });
     expect(rest).toEqual([]);
     expect(only.level).toBe("error");
     expect(only.message).toContain("no door");
+    // The fix an operator on a managed host can actually carry out comes first; the one
+    // that needs a port allocated comes after it, conditional on having one.
+    expect(only.message.indexOf("Delete 'tlib_http_ingress false'")).toBeGreaterThan(-1);
+    expect(only.message.indexOf("Delete 'tlib_http_ingress false'")).toBeLessThan(
+      only.message.indexOf("Only set 'tlib_http_port' instead")
+    );
   });
 
   test("a bind host with no port still warns about the implied port", () => {

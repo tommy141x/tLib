@@ -148,7 +148,10 @@ export class HttpReadiness {
       error:
         this.listenerError ??
         (!this.doors.listener && !this.doors.ingress
-          ? "No HTTP door is open: set tlib_http_port to bind a listener, or drop 'tlib_http_ingress false' to serve on the FiveM server port"
+          ? // Leads with the door that needs nothing from the host: the other one asks for a
+            // port a shared game host will not have given this server, and that advice cost one
+            // customer two weeks.
+            "No HTTP door is open: delete 'tlib_http_ingress false' to serve on the FiveM server port, or set tlib_http_port if your host has given this server a second port"
           : null) ??
         (this.publicUrlState === "failed"
           ? "Public address unavailable; set tlib_http_public_url to your reachable address"

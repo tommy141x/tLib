@@ -44,8 +44,15 @@ allocated, which is the usual reason a panel shows `ERR_CONNECTION_REFUSED`. Res
 server** afterwards, not only the resource: a convar is read when the server starts.
 
 Keep them only if you deliberately asked your host for a second port and opened it. With
-`tlib_http_ingress false` and a listener set, tLib says so at startup — *tLib's panels are served
-only on port N* — and that port is the one that must be open.
+`tlib_http_ingress false` and a listener set, tLib warns at startup that the two contradict each
+other and that `tlib_http_ingress false` is the one that wins: the game port serves nothing and
+that listener's port is the only door, so that port is the one that must be open.
+
+**The footer names the build.** Every page tLib serves — the hub and its 404 and 502 pages —
+ends with `tLib 1.2 · build 20261124-ab12cd34 (3f9c1a2)`: version, build id, and commit when
+both are known. A screenshot of a broken panel therefore names the bytes that produced it,
+which is what we need to answer it. A source checkout has no stamp and shows the version
+alone.
 
 ## Uploading tLib
 

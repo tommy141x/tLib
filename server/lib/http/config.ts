@@ -73,20 +73,28 @@ export function bootNotices(cfg: HttpConfig, ingressEnabled: boolean): BootNotic
       level: "error",
       message:
         "'tlib_http_ingress' is false and 'tlib_http_port' is unset, so tLib has no door: " +
-        "the hub and every resource behind it are unreachable. Set 'tlib_http_port' to bind " +
-        "a listener, or drop 'tlib_http_ingress false' to serve on the FiveM server port.",
+        "the hub and every resource behind it are unreachable. Delete 'tlib_http_ingress false' " +
+        "to serve on the FiveM server port, which needs no firewall rule, no port forward and " +
+        "nothing from your host. Only set 'tlib_http_port' instead if your host has given this " +
+        "server a second port.",
     });
   }
   // The combination a game host's operator ends up with by copying the "old boundary"
   // docs: the door that needs nothing is off and the one that needs a port the host never
-  // gave them is on.
+  // gave them is on. One customer spent two weeks on it and was advised to add a Windows
+  // firewall rule on a managed host with no shell. WARN, not info: both convars are set
+  // and valid, so nothing else in the log looks wrong, and the operator's own reading of
+  // their server.cfg is that they asked for the panel to work.
   if (cfg.port !== null && !ingressEnabled) {
     notices.push({
-      level: "info",
+      level: "warn",
       message:
-        `tLib's panels are served only on port ${cfg.port}. Your host must have given ${cfg.port} to ` +
-        `this server (the game port needs nothing). If you did not ask for this, delete ` +
-        `'tlib_http_ingress false' and 'tlib_http_port' from server.cfg and restart the server.`,
+        `'tlib_http_ingress false' and 'tlib_http_port ${cfg.port}' contradict each other, and ` +
+        `'tlib_http_ingress false' is the one that wins: the FiveM server port serves nothing, ` +
+        `so port ${cfg.port} is the only door and your host must have given ${cfg.port} to this ` +
+        `server. On a shared or managed game host it almost certainly has not. Delete BOTH lines ` +
+        `from server.cfg and restart: everything is then served on the FiveM server port, the one ` +
+        `players already connect to, and no port needs opening.`,
     });
   }
   return notices;

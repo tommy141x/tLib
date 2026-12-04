@@ -356,6 +356,11 @@ describe("with no listener, the FiveM server port is the door", () => {
     expect(status).toMatchObject({ ready: false, door: null, localUrl: null });
     expect(status.error).toContain("tlib_http_port");
     expect(status.error).toContain("tlib_http_ingress");
+    // The remedy a managed-host operator can carry out comes first. Opening a port is
+    // what staff advised germancatfish, on a host where he had no shell to do it with.
+    expect(status.error!.indexOf("tlib_http_ingress")).toBeLessThan(
+      status.error!.indexOf("tlib_http_port")
+    );
     expect(h.mount()).toMatchObject({ ok: false, retryable: true });
     expect(list()).toHaveLength(0);
     expect(h.call("GetHubUrl")).toBe("");

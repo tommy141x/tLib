@@ -131,6 +131,15 @@ part of the path **is** the resource name:
 Paths are case-insensitive, so `/tradio/admin` works too. Start at the hub and follow the
 links rather than typing these — it always lists what is actually running.
 
+**A card is left off the hub only when tLib can prove that app would 404.** On the server
+port each app is answered by its own resource, which has to load a file tLib ships for the
+purpose; a resource whose manifest does not load it cannot answer its own URL. tLib reads the
+manifest at the moment the hub is rendered and omits that card. If the manifest cannot be read
+at all, the card is shown — a card that might 404 beats a hub that empties itself over one
+resource tLib could not ask. So an app missing from the hub is a manifest to fix in that
+resource, not a tLib setting; and an app listed but answering 404 means tLib was not able to
+check it.
+
 ### What this door cannot do
 
 - **No WebSocket.** tRadio's dispatch panel falls back to long-polling. It works, with
@@ -164,8 +173,9 @@ the route to take for a dispatch panel that is worked all day, or for a custom d
 If your `server.cfg` still holds `tlib_http_ingress false`, a raw-IP `tlib_http_public_url`
 or `tlib_http_port 7777` from an older instruction, **remove them** unless you chose the
 separate port on purpose. They override the defaults and put you back on a door your host may
-not let you open. With the ingress off and a listener set, tLib says so at startup: *tLib's
-panels are served only on port N*.
+not let you open. With the ingress off and a listener set, tLib warns at startup that the two
+contradict each other and that `tlib_http_ingress false` wins, so the listener's port is the only
+door.
 
 ## Depend on tLib
 

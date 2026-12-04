@@ -59,7 +59,9 @@ export class Router {
         this.log(
           "error",
           `port ${this.cfg.port} is already in use — the hub and every resource ` +
-            `behind it will be unreachable. Set 'tlib_http_port' to a free port.`
+            `behind it will be unreachable. Delete 'tlib_http_port' and 'tlib_http_host' to ` +
+            `serve everything on the FiveM server port instead, which needs no free port, or ` +
+            `set 'tlib_http_port' to one your host has given this server.`
         );
       } else {
         this.log("error", `listener error: ${err.message}`);
