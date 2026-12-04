@@ -43,8 +43,8 @@ import {
   fGetNumResourceMetadata,
   fGetResourceMetadata,
 } from "./fivem";
-import type { Log } from "./proxy";
 import { resolveIngress } from "./ingress";
+import type { Log } from "./proxy";
 import { ingressPath, list, type Mount, register, unregisterResource } from "./registry";
 import type { HttpStatus } from "./status";
 
