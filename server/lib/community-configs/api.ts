@@ -23,7 +23,7 @@ function endpoint(path = ""): string {
 
 export interface PublishPayload {
   script: string;
-  configType: "led_layout" | "pattern" | "vehicle_setup";
+  configType: "led_layout" | "pattern" | "vehicle_setup" | "text_layout";
   /** Model key. Omitted for `pattern`, which is vehicle-agnostic. */
   key?: string;
   keyLabel?: string;
