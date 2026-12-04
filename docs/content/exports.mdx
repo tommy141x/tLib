@@ -616,23 +616,7 @@ an unauthenticated surface** — tLib's hub binds `0.0.0.0` with no auth on its 
 is why the hub itself calls neither.
 
 `tlib_telemetry_status` in the server console prints the same answer plus the queue depth
-and whether the transport has given up.
-
----
-
-## Local inference
-
-**Server.** For resources shipping their own model runtime. Everything crosses as a JSON
-string; an empty string is the universal "no".
-
-| Export | Description |
-| --- | --- |
-| `InferenceAdvertise(json)` | Register an engine you started: `{ capability, workload, url, model }`. Returns a handle; the URL must be `127.0.0.1`. |
-| `InferenceLookup(capability, workload)` | Another resource's engine for the same weights, or `''`. Never your own. |
-| `InferenceWithdraw(handle)` | Drop one of yours. Stopping the resource does this anyway. |
-| `InferenceList()` | Everything registered, for diagnostics. |
-
-Starting those engines is a separate, gated surface — see [Child processes](#child-processes).
+and, if sending is paused, why and how long until the next attempt.
 
 ---
 
@@ -644,9 +628,7 @@ Starting those engines is a separate, gated surface — see [Child processes](#c
 add_unsafe_child_process_permission tLib
 ```
 
-tLib makes the call, so no other resource needs its own grant. The resources the catalog
-currently names are tDB (PocketBase), tAI (llama-server and a speech sidecar) and tRadioAI
-(llama-server, whisper-server, piper); a resource not in the catalog cannot spawn anything.
+tLib makes the call, so no other resource needs its own grant. tLib can start tDB (PocketBase) for you; a resource not in the catalog cannot spawn anything.
 
 | Export | Description |
 | --- | --- |

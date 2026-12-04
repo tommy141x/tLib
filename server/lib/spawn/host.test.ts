@@ -75,8 +75,8 @@ describe("serving", () => {
 
   it("files two callers' identical keys separately", async () => {
     const host = quiet();
-    const a = JSON.parse(host.serve(plan(SLEEPER), "tAI", "llama")) as { pid: number };
-    const b = JSON.parse(host.serve(plan(SLEEPER), "tRadioAI", "llama")) as { pid: number };
+    const a = JSON.parse(host.serve(plan(SLEEPER), "tFixture", "engine")) as { pid: number };
+    const b = JSON.parse(host.serve(plan(SLEEPER), "tOther", "engine")) as { pid: number };
     expect(b.pid).not.toBe(a.pid);
     host.killEverything();
     await until(() => !alive(a.pid) && !alive(b.pid));
@@ -84,18 +84,22 @@ describe("serving", () => {
 
   it("hands back output from a cursor that survives discards", async () => {
     const host = quiet();
-    host.serve(plan("console.log('loading model'); console.error('warning: slow')"), "tAI", "x");
+    host.serve(
+      plan("console.log('loading model'); console.error('warning: slow')"),
+      "tFixture",
+      "x"
+    );
     await until(() => {
-      const report = JSON.parse(host.output("tAI", "x", 0)) as { lines: unknown[] };
+      const report = JSON.parse(host.output("tFixture", "x", 0)) as { lines: unknown[] };
       return report.lines.length >= 2;
     });
-    const first = JSON.parse(host.output("tAI", "x", 0)) as {
+    const first = JSON.parse(host.output("tFixture", "x", 0)) as {
       lines: { stream: string; text: string }[];
       next: number;
     };
     expect(first.lines.map((l) => l.text)).toContain("loading model");
     expect(first.lines.find((l) => l.text.includes("warning"))?.stream).toBe("stderr");
-    const again = JSON.parse(host.output("tAI", "x", first.next)) as { lines: unknown[] };
+    const again = JSON.parse(host.output("tFixture", "x", first.next)) as { lines: unknown[] };
     expect(again.lines).toEqual([]);
     host.killEverything();
   });
@@ -105,7 +109,7 @@ describe("reaping", () => {
   it("kills a caller's children when that caller stops", async () => {
     const host = quiet();
     const mine = JSON.parse(host.serve(plan(SLEEPER), "tDB", "pocketbase")) as { pid: number };
-    const theirs = JSON.parse(host.serve(plan(SLEEPER), "tRadioAI", "llama")) as { pid: number };
+    const theirs = JSON.parse(host.serve(plan(SLEEPER), "tOther", "engine")) as { pid: number };
 
     const killed = host.killAll("tDB");
 
@@ -122,17 +126,17 @@ describe("reaping", () => {
   it("kills everything when tLib itself stops", async () => {
     const host = quiet();
     const a = JSON.parse(host.serve(plan(SLEEPER), "tDB", "pocketbase")) as { pid: number };
-    const b = JSON.parse(host.serve(plan(SLEEPER), "tAI", "llama")) as { pid: number };
+    const b = JSON.parse(host.serve(plan(SLEEPER), "tFixture", "engine")) as { pid: number };
     expect(host.killEverything()).toBe(2);
     expect(await until(() => !alive(a.pid) && !alive(b.pid))).toBe(true);
   });
 
   it("reaps a running one-shot too", async () => {
     const host = quiet();
-    const started = JSON.parse(host.run(plan(SLEEPER), "tRadioAI", null)) as { job: string };
-    expect(host.killAll("tRadioAI")).toBe(1);
+    const started = JSON.parse(host.run(plan(SLEEPER), "tOther", null)) as { job: string };
+    expect(host.killAll("tOther")).toBe(1);
     // The job is forgotten as well as killed, so a later poll cannot adopt it.
-    expect(JSON.parse(host.job("tRadioAI", started.job))).toEqual({ state: "unknown" });
+    expect(JSON.parse(host.job("tOther", started.job))).toEqual({ state: "unknown" });
   });
 
   it("forgets a stopped caller's entries, so a restart starts clean", async () => {
@@ -185,14 +189,14 @@ describe("one-shot jobs", () => {
         plan(
           "let s='';process.stdin.on('data',c=>{s+=c});process.stdin.on('end',()=>{console.log('got:'+s.trim())})"
         ),
-        "tRadioAI",
+        "tOther",
         "hello dispatch\n"
       )
     ) as { job: string };
 
     let stdout = "";
     await until(() => {
-      const answer = JSON.parse(host.job("tRadioAI", started.job)) as {
+      const answer = JSON.parse(host.job("tOther", started.job)) as {
         state: string;
         stdout?: string;
       };
@@ -206,7 +210,7 @@ describe("one-shot jobs", () => {
   it("will not hand one caller's job to another", () => {
     const host = quiet();
     const started = JSON.parse(host.run(plan("process.exit(0)"), "tDB", null)) as { job: string };
-    expect(JSON.parse(host.job("tAI", started.job))).toEqual({ state: "unknown" });
+    expect(JSON.parse(host.job("tFixture", started.job))).toEqual({ state: "unknown" });
     host.killEverything();
   });
 
@@ -241,8 +245,8 @@ describe("failures", () => {
 describe("duplex (bytes) mode", () => {
   /**
    * Echoes stdin back on stdout, byte for byte, including bytes that are not
-   * valid UTF-8. That is the property under test: the speech sidecar exchanges
-   * length-prefixed audio frames, and a text round-trip anywhere in the path
+   * valid UTF-8. That is the property under test: a duplex child exchanges
+   * length-prefixed binary frames, and a text round-trip anywhere in the path
    * would replace an invalid sequence with U+FFFD and desynchronise the stream
    * for good.
    */
@@ -250,14 +254,14 @@ describe("duplex (bytes) mode", () => {
 
   it("carries arbitrary bytes in both directions", async () => {
     const host = quiet();
-    host.serve(plan(ECHO), "tAI", "tts", "bytes");
+    host.serve(plan(ECHO), "tFixture", "duplex", "bytes");
 
     const payload = Buffer.from([0x00, 0xff, 0xfe, 0x01, 0x80, 0x0a, 0x0d]);
-    expect(host.write("tAI", "tts", payload.toString("base64"))).toBe(true);
+    expect(host.write("tFixture", "duplex", payload.toString("base64"))).toBe(true);
 
     let back = Buffer.alloc(0);
     await until(() => {
-      const report = JSON.parse(host.output("tAI", "tts", 0)) as { chunks: string[] };
+      const report = JSON.parse(host.output("tFixture", "duplex", 0)) as { chunks: string[] };
       for (const chunk of report.chunks) back = Buffer.concat([back, Buffer.from(chunk, "base64")]);
       return back.length >= payload.length;
     });
@@ -267,13 +271,13 @@ describe("duplex (bytes) mode", () => {
 
   it("does not hand the same chunk back twice", async () => {
     const host = quiet();
-    host.serve(plan(ECHO), "tAI", "tts", "bytes");
-    host.write("tAI", "tts", Buffer.from("first").toString("base64"));
+    host.serve(plan(ECHO), "tFixture", "duplex", "bytes");
+    host.write("tFixture", "duplex", Buffer.from("first").toString("base64"));
     await until(() => {
-      const report = JSON.parse(host.output("tAI", "tts", 0)) as { chunks: string[] };
+      const report = JSON.parse(host.output("tFixture", "duplex", 0)) as { chunks: string[] };
       return report.chunks.length > 0;
     });
-    const second = JSON.parse(host.output("tAI", "tts", 1)) as { chunks: string[] };
+    const second = JSON.parse(host.output("tFixture", "duplex", 1)) as { chunks: string[] };
     expect(second.chunks).toEqual([]);
     host.killEverything();
   });
@@ -287,15 +291,17 @@ describe("duplex (bytes) mode", () => {
 
   it("refuses a write from a resource that does not own the key", () => {
     const host = quiet();
-    host.serve(plan(ECHO), "tAI", "tts", "bytes");
-    expect(host.write("tRadioAI", "tts", Buffer.from("x").toString("base64"))).toBe(false);
+    host.serve(plan(ECHO), "tFixture", "duplex", "bytes");
+    expect(host.write("tOther", "duplex", Buffer.from("x").toString("base64"))).toBe(false);
     host.killEverything();
   });
 
   it("still reaps a duplex child on its owner's stop", async () => {
     const host = quiet();
-    const started = JSON.parse(host.serve(plan(ECHO), "tAI", "tts", "bytes")) as { pid: number };
-    expect(host.killAll("tAI")).toBe(1);
+    const started = JSON.parse(host.serve(plan(ECHO), "tFixture", "duplex", "bytes")) as {
+      pid: number;
+    };
+    expect(host.killAll("tFixture")).toBe(1);
     expect(await until(() => !alive(started.pid))).toBe(true);
   });
 });

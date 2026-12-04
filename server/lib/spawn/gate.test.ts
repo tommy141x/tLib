@@ -19,10 +19,84 @@
  * check is broken, exactly these assertions fail, and it is restored.
  */
 
-import { describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { posix, win32 } from "node:path";
+import { type Caller, FAMILY } from "./catalog";
 import type { Platform, Probes } from "./gate";
 import { resolveSpawn } from "./gate";
+
+/**
+ * A test-only family member, so the gate's loader, prepend, env and per-program
+ * cwd handling stay covered. tDB, the only shipped caller, uses none of them.
+ */
+const FIXTURE: Caller = {
+  resource: "tFixture",
+  author: "TIMMYG Studios",
+  programs: [
+    {
+      id: "engine",
+      paths: { win32: ["bin/win/engine/engine.exe"], linux: ["bin/linux/engine/engine"] },
+      loaderDir: "bin/linux/engine/lib",
+      cwd: ["", "bin/win/engine", "bin/linux/engine"],
+      env: ["LD_LIBRARY_PATH"],
+      invocations: [
+        {
+          label: "engine",
+          head: [],
+          flags: [
+            { name: "--model", form: "value", value: "path" },
+            { name: "--host", form: "value", value: "loopback" },
+            { name: "--port", form: "value", value: "port" },
+          ],
+        },
+      ],
+    },
+    {
+      id: "helper",
+      paths: { win32: ["bin/win/helper/helper.exe"], linux: ["bin/linux/helper/helper"] },
+      loaderDir: "bin/linux/helper/lib",
+      cwd: ["", "bin/win/helper", "bin/linux/helper"],
+      env: ["LD_LIBRARY_PATH"],
+      invocations: [
+        {
+          label: "helper",
+          head: [],
+          flags: [
+            { name: "--model", form: "value", value: "path" },
+            { name: "-f", form: "value", value: "path" },
+          ],
+        },
+      ],
+    },
+    {
+      id: "script",
+      paths: { win32: ["bin/win/node.exe"], linux: ["bin/linux/node"] },
+      prepend: ["bin/script.js"],
+      cwd: [""],
+      env: [],
+      invocations: [
+        {
+          label: "script <resource path> <threads>",
+          head: [{ val: "path" }, { val: "int" }],
+          flags: [],
+        },
+        {
+          label: "script <resource path> <threads> <mode>",
+          head: [{ val: "path" }, { val: "int" }, { val: "word" }],
+          flags: [],
+        },
+      ],
+    },
+  ],
+};
+
+beforeAll(() => {
+  FAMILY.push(FIXTURE);
+});
+
+afterAll(() => {
+  FAMILY.splice(FAMILY.indexOf(FIXTURE), 1);
+});
 
 interface Shape {
   label: string;
@@ -35,11 +109,10 @@ interface Shape {
   at(...parts: string[]): string;
   /** The binary the catalog resolves to for each program on this platform. */
   pocketbase: string;
-  llamaTAI: string;
-  llamaTRadioAI: string;
-  piper: string;
+  engine: string;
+  helper: string;
   node: string;
-  sidecar: string;
+  script: string;
 }
 
 const POSIX: Shape = (() => {
@@ -54,11 +127,10 @@ const POSIX: Shape = (() => {
     resolve: posix.resolve,
     at,
     pocketbase: at("tDB/.runtime/pocketbase-linux"),
-    llamaTAI: at("tAI/bin/linux/llama-server"),
-    llamaTRadioAI: at("tRadioAI/server/bin/linux/llama/llama-server"),
-    piper: at("tRadioAI/server/bin/linux/piper/piper"),
-    node: at("tAI/bin/linux/node"),
-    sidecar: at("tAI/bin/tts-sidecar.js"),
+    engine: at("tFixture/bin/linux/engine/engine"),
+    helper: at("tFixture/bin/linux/helper/helper"),
+    node: at("tFixture/bin/linux/node"),
+    script: at("tFixture/bin/script.js"),
   };
 })();
 
@@ -74,11 +146,10 @@ const WINDOWS: Shape = (() => {
     resolve: win32.resolve,
     at,
     pocketbase: at("tDB\\.runtime\\pocketbase-win.exe"),
-    llamaTAI: at("tAI\\bin\\win\\llama-server.exe"),
-    llamaTRadioAI: at("tRadioAI\\server\\bin\\win\\llama\\llama-server.exe"),
-    piper: at("tRadioAI\\server\\bin\\win\\piper\\piper.exe"),
-    node: at("tAI\\bin\\win\\node.exe"),
-    sidecar: at("tAI\\bin\\tts-sidecar.js"),
+    engine: at("tFixture\\bin\\win\\engine\\engine.exe"),
+    helper: at("tFixture\\bin\\win\\helper\\helper.exe"),
+    node: at("tFixture\\bin\\win\\node.exe"),
+    script: at("tFixture\\bin\\script.js"),
   };
 })();
 
@@ -88,15 +159,13 @@ function filesystem(shape: Shape): Record<string, string> {
   const entries: (readonly [string, string])[] = [
     self(shape.at("tDB")),
     self(shape.pocketbase),
-    self(shape.at("tAI")),
-    self(shape.llamaTAI),
+    self(shape.at("tFixture")),
+    self(shape.engine),
+    self(shape.helper),
     self(shape.node),
-    self(shape.sidecar),
-    self(shape.at("tRadioAI")),
-    self(shape.llamaTRadioAI),
-    self(shape.piper),
-    self(shape.join(shape.llamaTRadioAI, "..")),
-    self(shape.join(shape.piper, "..")),
+    self(shape.script),
+    self(shape.join(shape.engine, "..")),
+    self(shape.join(shape.helper, "..")),
     // Somewhere outside every resource, for the symlink-escape cases.
     [
       shape.platform === "win32" ? "C:\\Windows\\System32\\cmd.exe" : "/bin/sh",
@@ -135,7 +204,7 @@ function probesFor(shape: Shape, overrides: Partial<Probes> = {}): Probes {
  *
  * The bundled loader is the case this exists for. It cannot go in
  * `filesystem()`: putting it there would make loader-exec the default for every
- * tRadioAI assertion in this file, and the fact under test is that *both* forms
+ * engine assertion in this file, and the fact under test is that *both* forms
  * are reachable — direct-exec is what every glibc host does today and must keep
  * doing, so it has to stay the behaviour of the unmodified fixture.
  */
@@ -169,10 +238,9 @@ function probesPlus(
 function isDirectory(shape: Shape, target: string): boolean {
   return (
     target === shape.at("tDB") ||
-    target === shape.at("tAI") ||
-    target === shape.at("tRadioAI") ||
-    target === shape.join(shape.llamaTRadioAI, "..") ||
-    target === shape.join(shape.piper, "..")
+    target === shape.at("tFixture") ||
+    target === shape.join(shape.engine, "..") ||
+    target === shape.join(shape.helper, "..")
   );
 }
 
@@ -213,7 +281,7 @@ for (const shape of [POSIX, WINDOWS]) {
     it("refuses a program another family member declares", () => {
       // Membership is per program, not per family, or the consolidation would
       // hand every caller every binary.
-      const plan = resolveSpawn("tDB", { program: "llama-server", args: [] }, probes());
+      const plan = resolveSpawn("tDB", { program: "engine", args: [] }, probes());
       expect((plan as Answer).error).toContain("may not run");
     });
   });
@@ -244,20 +312,17 @@ for (const shape of [POSIX, WINDOWS]) {
         (resolveSpawn("tDB", { program: "pocketbase", args: SERVE }, probes()) as Answer).binary
       ).toBe(shape.pocketbase);
       expect(
-        (resolveSpawn("tAI", { program: "llama-server", args: [] }, probes()) as Answer).binary
-      ).toBe(shape.llamaTAI);
-      expect(
-        (resolveSpawn("tRadioAI", { program: "llama-server", args: [] }, probes()) as Answer).binary
-      ).toBe(shape.llamaTRadioAI);
+        (resolveSpawn("tFixture", { program: "engine", args: [] }, probes()) as Answer).binary
+      ).toBe(shape.engine);
     });
 
     it("refuses a program whose file is missing from the resource", () => {
       const plan = resolveSpawn(
-        "tAI",
-        { program: "llama-server", args: [] },
+        "tFixture",
+        { program: "engine", args: [] },
         probes({ isFile: () => false })
       );
-      expect((plan as Answer).error).toContain("not present inside tAI");
+      expect((plan as Answer).error).toContain("not present inside tFixture");
     });
   });
 
@@ -278,8 +343,8 @@ for (const shape of [POSIX, WINDOWS]) {
 
     it("refuses a cwd that escapes through ..", () => {
       const plan = resolveSpawn(
-        "tRadioAI",
-        { program: "piper", args: [], cwd: "../tDB" },
+        "tFixture",
+        { program: "helper", args: [], cwd: "../tDB" },
         probes()
       );
       expect((plan as Answer).error).toContain("may only run in");
@@ -291,14 +356,14 @@ for (const shape of [POSIX, WINDOWS]) {
       const real = filesystem(shape);
       const elsewhere = shape.platform === "win32" ? "C:\\Windows" : "/etc";
       const plan = resolveSpawn(
-        "tRadioAI",
-        { program: "piper", args: [], cwd: "server/bin/win/piper" },
+        "tFixture",
+        { program: "helper", args: [], cwd: "bin/win/helper" },
         probes({
           realpath: (target) =>
-            target === shape.join(shape.piper, "..") ? elsewhere : (real[target] ?? ""),
+            target === shape.join(shape.helper, "..") ? elsewhere : (real[target] ?? ""),
         })
       );
-      // On Linux the declared cwd for piper is the linux directory, so the
+      // On Linux the declared cwd for helper is the linux directory, so the
       // win-named one is refused by the allowlist first. Either refusal is
       // correct; what must never happen is acceptance.
       expect(plan).toHaveProperty("error");
@@ -306,11 +371,11 @@ for (const shape of [POSIX, WINDOWS]) {
 
     it("refuses a cwd another program declares", () => {
       const plan = resolveSpawn(
-        "tRadioAI",
+        "tFixture",
         {
-          program: "piper",
+          program: "helper",
           args: [],
-          cwd: `server/bin/${shape.platform === "win32" ? "win" : "linux"}/llama`,
+          cwd: `bin/${shape.platform === "win32" ? "win" : "linux"}/engine`,
         },
         probes()
       );
@@ -364,10 +429,10 @@ for (const shape of [POSIX, WINDOWS]) {
       expect(plan).toHaveProperty("error");
     });
 
-    it("refuses a non-loopback --host for llama-server", () => {
+    it("refuses a non-loopback --host", () => {
       const plan = resolveSpawn(
-        "tAI",
-        { program: "llama-server", args: ["--host", "0.0.0.0", "--port", "8181"] },
+        "tFixture",
+        { program: "engine", args: ["--host", "0.0.0.0", "--port", "8181"] },
         probes()
       );
       expect(plan).toHaveProperty("error");
@@ -375,8 +440,8 @@ for (const shape of [POSIX, WINDOWS]) {
 
     it("refuses a port outside the range", () => {
       const plan = resolveSpawn(
-        "tAI",
-        { program: "llama-server", args: ["--port", "99999"] },
+        "tFixture",
+        { program: "engine", args: ["--port", "99999"] },
         probes()
       );
       expect(plan).toHaveProperty("error");
@@ -436,8 +501,8 @@ for (const shape of [POSIX, WINDOWS]) {
   describe(`${shape.label}: environment`, () => {
     it("allows a declared variable", () => {
       const plan = resolveSpawn(
-        "tRadioAI",
-        { program: "piper", args: [], env: { LD_LIBRARY_PATH: "/x" } },
+        "tFixture",
+        { program: "helper", args: [], env: { LD_LIBRARY_PATH: "/x" } },
         probes()
       );
       expect((plan as unknown as { env: Record<string, string> }).env.LD_LIBRARY_PATH).toBe("/x");
@@ -447,8 +512,8 @@ for (const shape of [POSIX, WINDOWS]) {
       // LD_PRELOAD into a process tLib spawns is code execution with the
       // containment rule intact, which is why this is a list and not a filter.
       const plan = resolveSpawn(
-        "tRadioAI",
-        { program: "piper", args: [], env: { LD_PRELOAD: "/tmp/x.so" } },
+        "tFixture",
+        { program: "helper", args: [], env: { LD_PRELOAD: "/tmp/x.so" } },
         probes()
       );
       expect((plan as Answer).error).toContain("may not set LD_PRELOAD");
@@ -456,39 +521,39 @@ for (const shape of [POSIX, WINDOWS]) {
   });
 
   describe(`${shape.label}: catalog-supplied paths (prepend)`, () => {
-    const SIDECAR_ARGS = [shape.at("tAI"), "4", "neutts"];
+    const SCRIPT_ARGS = [shape.at("tFixture"), "4", "fast"];
 
     it("puts the script tLib chose in front of the caller's arguments", () => {
-      const plan = resolveSpawn("tAI", { program: "tts-sidecar", args: SIDECAR_ARGS }, probes());
+      const plan = resolveSpawn("tFixture", { program: "script", args: SCRIPT_ARGS }, probes());
       expect((plan as Answer).binary).toBe(shape.node);
-      expect((plan as Answer).argv).toEqual([shape.sidecar, ...SIDECAR_ARGS]);
+      expect((plan as Answer).argv).toEqual([shape.script, ...SCRIPT_ARGS]);
     });
 
     it("refuses when the script is not where the catalog says", () => {
-      // Running the interpreter without its script drops tAI's vendored Node
-      // into a REPL reading the server's stdin.
+      // Running the interpreter without its script drops it into a REPL
+      // reading the server's stdin.
       const real = filesystem(shape);
       const plan = resolveSpawn(
-        "tAI",
-        { program: "tts-sidecar", args: SIDECAR_ARGS },
+        "tFixture",
+        { program: "script", args: SCRIPT_ARGS },
         probes({ isFile: (t) => Boolean(real[t]) && !t.endsWith(".js") && !isDirectory(shape, t) })
       );
-      expect((plan as Answer).error).toContain("tts-sidecar.js");
+      expect((plan as Answer).error).toContain("script.js");
     });
 
     it("will not let the caller supply a script of its own", () => {
       const plan = resolveSpawn(
-        "tAI",
-        { program: "tts-sidecar", args: [OUTSIDE(shape), "1"] },
+        "tFixture",
+        { program: "script", args: [OUTSIDE(shape), "1"] },
         probes()
       );
-      expect((plan as Answer).argv[0]).toBe(shape.sidecar);
+      expect((plan as Answer).argv[0]).toBe(shape.script);
     });
 
-    it("refuses a sidecar invocation with an undeclared extra argument", () => {
+    it("refuses a script invocation with an undeclared extra argument", () => {
       const plan = resolveSpawn(
-        "tAI",
-        { program: "tts-sidecar", args: [...SIDECAR_ARGS, "--inspect-brk"] },
+        "tFixture",
+        { program: "script", args: [...SCRIPT_ARGS, "--inspect-brk"] },
         probes()
       );
       expect(plan).toHaveProperty("error");
@@ -499,34 +564,34 @@ for (const shape of [POSIX, WINDOWS]) {
    * Loader-exec against direct-exec: two right answers, not a feature with an
    * off switch.
    *
-   * Upstream llama.cpp ships one glibc-linked Linux x64 build, so a musl or
-   * old-glibc host fails the exec before `main`, naming the *binary* — which
+   * An upstream engine that ships one glibc-linked Linux x64 build fails the
+   * exec before `main` on a musl or old-glibc host, naming the *binary* — which
    * reads as a corrupt download. The fix bundles glibc's loader and libraries
    * inside the resource.
    *
-   * No tRadioAI release carries that bundle yet, so **the fixture without a
-   * loader is production**: the direct-exec assertions are not optional here.
+   * **The fixture without a loader is what every glibc host does**: the
+   * direct-exec assertions are not optional here.
    */
   describe(`${shape.label}: the bundled loader`, () => {
     const ENGINE_ARGS = [
       "--model",
-      "/srv/models/qwen3-4b.gguf",
+      "/srv/models/engine.bin",
       "--host",
       "127.0.0.1",
       "--port",
       "18291",
     ];
-    const engineDir = shape.join(shape.llamaTRadioAI, "..");
+    const engineDir = shape.join(shape.engine, "..");
     const libDir = shape.join(engineDir, "lib");
     const loaderPath = shape.join(libDir, "ld-linux-x86-64.so.2");
     const bundle = { [libDir]: libDir, [loaderPath]: loaderPath };
 
-    const llama = (p: Probes) =>
-      resolveSpawn("tRadioAI", { program: "llama-server", args: ENGINE_ARGS }, p);
+    const engine = (p: Probes) =>
+      resolveSpawn("tFixture", { program: "engine", args: ENGINE_ARGS }, p);
 
     it("execs the binary directly when the release carries no loader", () => {
-      const plan = llama(probes());
-      expect((plan as Answer).binary).toBe(shape.llamaTRadioAI);
+      const plan = engine(probes());
+      expect((plan as Answer).binary).toBe(shape.engine);
       expect((plan as Answer).argv).toEqual(ENGINE_ARGS);
     });
 
@@ -534,8 +599,8 @@ for (const shape of [POSIX, WINDOWS]) {
       // A bundle step that ran and produced nothing, or a zip that dropped the
       // only file in the directory. Starting the engine the old way beats
       // refusing to start it at all.
-      const plan = llama(probesPlus(shape, { [libDir]: libDir }, [libDir]));
-      expect((plan as Answer).binary).toBe(shape.llamaTRadioAI);
+      const plan = engine(probesPlus(shape, { [libDir]: libDir }, [libDir]));
+      expect((plan as Answer).binary).toBe(shape.engine);
       expect((plan as Answer).argv).toEqual(ENGINE_ARGS);
     });
 
@@ -556,25 +621,25 @@ for (const shape of [POSIX, WINDOWS]) {
 
     if (shape.platform === "linux") {
       it("execs through the bundled loader when one is present", () => {
-        const plan = llama(probesPlus(shape, bundle, [libDir]));
+        const plan = engine(probesPlus(shape, bundle, [libDir]));
         expect((plan as Answer).binary).toBe(loaderPath);
         expect((plan as Answer).argv).toEqual([
           "--library-path",
           `${libDir}:${engineDir}`,
-          shape.llamaTRadioAI,
+          shape.engine,
           ...ENGINE_ARGS,
         ]);
       });
 
       it("puts the engine's own directory on the library path too", () => {
-        // `--library-path` REPLACES LD_LIBRARY_PATH; llama.cpp's 13 dlopen'd
-        // ggml CPU backends live beside the binary, not in the bundle.
-        const argv = (llama(probesPlus(shape, bundle, [libDir])) as Answer).argv;
+        // `--library-path` REPLACES LD_LIBRARY_PATH; an engine's dlopen'd
+        // backends live beside the binary, not in the bundle.
+        const argv = (engine(probesPlus(shape, bundle, [libDir])) as Answer).argv;
         expect(argv[1]).toBe(`${libDir}:${engineDir}`);
       });
 
       it("logs the loader form rather than the plain command", () => {
-        const plan = llama(probesPlus(shape, bundle, [libDir])) as Answer;
+        const plan = engine(probesPlus(shape, bundle, [libDir])) as Answer;
         expect(plan.loggable).toEqual(plan.argv);
       });
 
@@ -582,8 +647,8 @@ for (const shape of [POSIX, WINDOWS]) {
         // The loader is prepended after the argument matching, so it cannot
         // become a way past it.
         const plan = resolveSpawn(
-          "tRadioAI",
-          { program: "llama-server", args: [...ENGINE_ARGS, "--rpc", "0.0.0.0:1"] },
+          "tFixture",
+          { program: "engine", args: [...ENGINE_ARGS, "--rpc", "0.0.0.0:1"] },
           probesPlus(shape, bundle, [libDir])
         );
         expect(plan).toHaveProperty("error");
@@ -594,7 +659,7 @@ for (const shape of [POSIX, WINDOWS]) {
         // already proven contained, so falling back is safe — and refusing
         // would let a planted symlink stop a working engine from starting.
         const real = { ...filesystem(shape), ...bundle };
-        const plan = llama(
+        const plan = engine(
           probesPlus(shape, bundle, [libDir], {
             realpath: (target) => {
               if (target === loaderPath) return OUTSIDE(shape);
@@ -604,30 +669,28 @@ for (const shape of [POSIX, WINDOWS]) {
             },
           })
         );
-        expect((plan as Answer).binary).toBe(shape.llamaTRadioAI);
+        expect((plan as Answer).binary).toBe(shape.engine);
         expect((plan as Answer).argv).toEqual(ENGINE_ARGS);
       });
 
-      it("covers whisper-server and piper, not only llama-server", () => {
-        // All three engines are the same upstream problem, and a loader
-        // declared on one of three is a support ticket for the other two.
-        const piperLib = shape.join(shape.piper, "..", "lib");
-        const piperLoader = shape.join(piperLib, "ld-linux-x86-64.so.2");
+      it("covers every program that declares a loaderDir, not only the first", () => {
+        const helperLib = shape.join(shape.helper, "..", "lib");
+        const helperLoader = shape.join(helperLib, "ld-linux-x86-64.so.2");
         const plan = resolveSpawn(
-          "tRadioAI",
-          { program: "piper", args: ["--model", "/srv/voices/en.onnx", "-f", "/tmp/out.wav"] },
-          probesPlus(shape, { [piperLib]: piperLib, [piperLoader]: piperLoader }, [piperLib])
+          "tFixture",
+          { program: "helper", args: ["--model", "/srv/models/helper.bin", "-f", "/tmp/out.wav"] },
+          probesPlus(shape, { [helperLib]: helperLib, [helperLoader]: helperLoader }, [helperLib])
         );
-        expect((plan as Answer).binary).toBe(piperLoader);
-        expect((plan as Answer).argv[2]).toBe(shape.piper);
+        expect((plan as Answer).binary).toBe(helperLoader);
+        expect((plan as Answer).argv[2]).toBe(shape.helper);
       });
     } else {
       it("ignores a bundled loader on Windows", () => {
         // There is no `lib/` on a Windows release and an `ld-linux-*.so.2`
         // there would be a mistake, not an instruction. The gate branches on
         // the platform, so this cannot be reached by shipping the wrong file.
-        const plan = llama(probesPlus(shape, bundle, [libDir]));
-        expect((plan as Answer).binary).toBe(shape.llamaTRadioAI);
+        const plan = engine(probesPlus(shape, bundle, [libDir]));
+        expect((plan as Answer).binary).toBe(shape.engine);
         expect((plan as Answer).argv).toEqual(ENGINE_ARGS);
       });
     }
@@ -701,17 +764,17 @@ describe("case sensitivity", () => {
  * FXServer answers a file read only under a path it mounted as a resource; the
  * real path behind the junction is no device at all. The gate used to resolve
  * the binary from the junction's real path, so every read failed there and an
- * installed engine was reported "not present inside tRadioAI".
+ * installed binary was reported "not present".
  */
 for (const shape of [POSIX, WINDOWS]) {
   describe(`${shape.label}: a resource folder that is a junction`, () => {
-    const mounted = shape.at("tRadioAI");
+    const mounted = shape.at("tFixture");
     const real =
       shape.platform === "win32"
-        ? win32.join("D:", "Dev", "FiveM", "scripts", "tRadioAI")
-        : "/home/dev/scripts/tRadioAI";
-    const piperTail = shape.piper.slice(mounted.length);
-    const piperDir = shape.join(shape.piper, "..");
+        ? win32.join("D:", "Dev", "FiveM", "scripts", "tFixture")
+        : "/home/dev/scripts/tFixture";
+    const helperTail = shape.helper.slice(mounted.length);
+    const helperDir = shape.join(shape.helper, "..");
 
     function junctionProbes(pointsOut = false): Probes {
       const insideMount = (target: string) =>
@@ -724,32 +787,32 @@ for (const shape of [POSIX, WINDOWS]) {
         }
       };
       return probesFor(shape, {
-        resourcePath: (resource) => (resource === "tRadioAI" ? mounted : ""),
+        resourcePath: (resource) => (resource === "tFixture" ? mounted : ""),
         realpath: (target) => {
           noDevice(target);
           if (target === mounted) return real;
-          if (target === shape.piper) return pointsOut ? OUTSIDE(shape) : real + piperTail;
-          if (target === piperDir) return real + piperDir.slice(mounted.length);
+          if (target === shape.helper) return pointsOut ? OUTSIDE(shape) : real + helperTail;
+          if (target === helperDir) return real + helperDir.slice(mounted.length);
           throw new Error(`ENOENT: ${target}`);
         },
         isFile: (target) => {
           noDevice(target);
-          return target === shape.piper;
+          return target === shape.helper;
         },
       });
     }
 
-    it("resolves the engine and runs it from the mounted path", () => {
-      const cwd = `server/bin/${shape.platform === "win32" ? "win" : "linux"}/piper`;
-      const plan = resolveSpawn("tRadioAI", { program: "piper", args: [], cwd }, junctionProbes());
+    it("resolves the binary and runs it from the mounted path", () => {
+      const cwd = `bin/${shape.platform === "win32" ? "win" : "linux"}/helper`;
+      const plan = resolveSpawn("tFixture", { program: "helper", args: [], cwd }, junctionProbes());
       expect(plan).not.toHaveProperty("error");
-      expect((plan as Answer).binary).toBe(shape.piper);
-      expect((plan as Answer).cwd).toBe(piperDir);
+      expect((plan as Answer).binary).toBe(shape.helper);
+      expect((plan as Answer).cwd).toBe(helperDir);
     });
 
     it("still refuses a link inside it that points out of the resource", () => {
-      const plan = resolveSpawn("tRadioAI", { program: "piper", args: [] }, junctionProbes(true));
-      expect((plan as Answer).error).toContain("not present inside tRadioAI");
+      const plan = resolveSpawn("tFixture", { program: "helper", args: [] }, junctionProbes(true));
+      expect((plan as Answer).error).toContain("not present inside tFixture");
     });
   });
 }

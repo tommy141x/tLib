@@ -441,7 +441,7 @@ export class SpawnHost {
   /**
    * SIGTERM now, SIGKILL if it is still there after the grace period.
    *
-   * The escalation is the point. A llama-server mid-load ignores SIGTERM long
+   * The escalation is the point. An engine mid-load can ignore SIGTERM long
    * enough that "killed" and "gone" are different facts, and the caller's next
    * start races the old process for the port. The timer is unref'd so it cannot
    * hold the runtime open during a shutdown.

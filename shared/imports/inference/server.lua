@@ -3,13 +3,13 @@
 --   shared_scripts { '@tLib/imports.lua' }
 --   tlib_module { 'inference' }
 --
---   local shared = tlib.inference:lookup('text', 'qwen3-1.7b-q4_k_m')
+--   local shared = tlib.inference:lookup('text', 'my-weights')
 --   if shared then
 --       -- someone else already has these weights loaded; talk to shared.url
 --   else
 --       local handle = tlib.inference:advertise({
 --           capability = 'text',
---           workload   = 'qwen3-1.7b-q4_k_m',
+--           workload   = 'my-weights',
 --           url        = 'http://127.0.0.1:18291/v1',
 --           model      = 'local',
 --       })

@@ -141,7 +141,7 @@ export function installSpawn(): void {
       const request = decode(payload);
       if (!request) return JSON.stringify({ error: "malformed request" });
       const key = typeof request.key === "string" ? request.key : "";
-      // `bytes` is the duplex mode, for tAI's speech process: it widens the DATA
+      // `bytes` is the duplex mode: it widens the DATA
       // path only, and the program, path and arguments go through the same gate.
       const mode = request.mode === "bytes" ? "bytes" : "lines";
       const plan = resolveSpawn(resource, request, probes);

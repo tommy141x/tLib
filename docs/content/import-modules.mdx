@@ -1049,6 +1049,13 @@ Everything arrives at `opts.callback` as
   1000, `timeout` 8000, `delay` 500. With no `expect`, a step passes on any status 200–599.
 - Give it `opts.url` or `opts.waitEvent`; `waitEvent` wins and takes the URL from the event
   payload. With neither it does nothing.
+- **An address it cannot dial buys 60 seconds of silence, not an immediate report.** A
+  `waitEvent` fires with whatever the consumer holds, including the provisional value it has
+  before public-address detection answers, so an unusable address is the normal state at boot.
+  Nothing is printed and `opts.callback` is not called while the check waits for a usable one.
+  If none arrives within 60 seconds, one plain line says the check did not run and names the
+  last value seen. Do not build a UI that treats "no callback yet" as a failure in the first
+  minute of a boot.
 - The sequence short-circuits, so `result.steps` is shorter than `opts.steps` on a failure
   and a retry restarts at step 1. A timeout is `status = 0`, not an error.
 - `%port%` in a step's `errorMsg` becomes the port parsed from the URL — 443, 80, or a
@@ -1252,44 +1259,6 @@ tlib.realtime:onEvent('ptt', function(playerId, sessionId, payload) end)
 
 Handler lists are per consumer VM, so two resources can subscribe to one event. A handler
 that throws is caught and printed, not propagated. Audio frames do not come through here.
-
----
-
-## inference
-
-Announce a model runtime this resource started, and find one another resource already has up
-for the same weights. Colon-called, like `realtime`. The exports underneath are in
-[Exports](/docs/tLib/exports#local-inference); to *start* the engine, see
-[Child processes](/docs/tLib/exports#child-processes).
-
-| Function | Description |
-| --- | --- |
-| `inference:advertise(descriptor)` | A handle, or `nil` if the advertisement was rejected. |
-| `inference:lookup(capability, workload)` | Another resource's advertisement, or `nil`. Never your own. |
-| `inference:withdraw(handle)` | Drop one of yours. Stopping the resource does this anyway. |
-| `inference:list()` | Everything registered, for diagnostics. |
-
-```lua
-local shared = tlib.inference:lookup('text', 'qwen3-1.7b-q4_k_m')
-if not shared then
-    local handle = tlib.inference:advertise({
-        capability = 'text',
-        workload   = 'qwen3-1.7b-q4_k_m',
-        url        = 'http://127.0.0.1:18291/v1',
-        model      = 'local',
-    })
-end
-```
-
-<Callout type="warning">
-**The field is `url`, and a rejected advertisement is silent.** `advertise` returns `nil`
-with no error and no log line, so a misspelled field, a missing one and a non-loopback URL
-are indistinguishable. Check the return.
-</Callout>
-
-Give `url` as the **full** URL including the route; nothing is appended. Only `127.0.0.1`,
-`[::1]` and `localhost` are accepted. Re-advertising replaces every entry for the same
-resource **and capability**, so moving an engine to a new port needs no `withdraw`.
 
 ---
 

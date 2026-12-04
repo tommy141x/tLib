@@ -313,9 +313,9 @@ function loaderFor(probes: Probes, root: string, loaderDir: string): BundledLoad
      *
      * `--library-path` *replaces* `LD_LIBRARY_PATH` (ld.so(8)), so the bundled
      * glibc closure alone isn't enough — each engine's own shared objects
-     * (llama.cpp's 13 dlopen'd ggml CPU backends among them) sit beside the
-     * binary, where `LD_LIBRARY_PATH` used to point. Omitting it starts the
-     * process with no backend, which reads as a broken model, not a bad path.
+     * (dlopen'd backends among them) sit beside the binary, where
+     * `LD_LIBRARY_PATH` used to point. Omitting it starts the process with no
+     * backend, which reads as a broken install, not a bad path.
      *
      * `:` is ld.so's separator, so a directory containing one is dropped from
      * the list rather than corrupting it — doesn't occur under FXServer today.
@@ -348,8 +348,8 @@ function strings(value: unknown): string[] | null {
  *
  * `resource` comes from `GetInvokingResource()` — engine-filled, caller
  * cannot set it — so it trustworthily answers "which container is calling"
- * but not "who wrote it" (see catalog.ts). A rogue folder named `tAI` passes,
- * same as today's `add_unsafe_child_process_permission tAI`.
+ * but not "who wrote it" (see catalog.ts). A rogue folder named `tDB` passes,
+ * same as today's `add_unsafe_child_process_permission tDB`.
  */
 export function admit(resource: string): Caller | Refusal {
   if (!resource) return { error: "the calling resource could not be identified" };
@@ -453,7 +453,7 @@ export function resolveSpawn(
   // Paths the catalog supplies, resolved through the same containment rule as
   // the executable and inserted in front of whatever the caller sent. A missing
   // one is a refusal, not a silent omission: running the interpreter without its
-  // script would drop tAI's vendored Node into a REPL on the server's stdin.
+  // script would drop a vendored interpreter into a REPL on the server's stdin.
   const prefix: string[] = [];
   for (const relative of program.prepend ?? []) {
     const resolved = contained(probes, root, relative);

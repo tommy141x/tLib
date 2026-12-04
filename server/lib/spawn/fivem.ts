@@ -47,8 +47,8 @@ export function resourcePath(resourceName: string): string {
 
 /**
  * Every `author` a resource's own fxmanifest declares, not just index 0: tDB
- * and tRadio open with `Tommy Johnston`, tAI with `TIMMYG Studios`, and
- * reading only the first warns on every boot for two of the three.
+ * opens with `Tommy Johnston` and other manifests with `TIMMYG Studios`, and
+ * reading only the first warned on every boot for some of them.
  *
  * Worth logging, never worth trusting — a resource writes its own manifest,
  * so this identifies an honest copy, not an attacker. Nothing branches on it;

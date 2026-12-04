@@ -1,6 +1,6 @@
 // The engine registry: who is already serving what, on this server, right now.
 //
-// Resources that ship local inference — tAI, tRadioAI — each work alone, which
+// Resources that ship a local engine each work alone, which
 // means each is prepared to load its own model. Installed together on one box
 // that is two copies of the same multi-gigabyte weights in memory for no gain.
 // This is the bookkeeping that lets the second one find the first.
@@ -32,7 +32,7 @@ export interface Advertisement {
    * The full URL the capability is served at, route included.
    *
    * A full URL rather than a base, because not every engine is OpenAI-shaped —
-   * whisper.cpp serves `/inference` and has no `/v1/audio/transcriptions` — and
+   * some serve a route of their own rather than the OpenAI one — and
    * a consumer that has to guess the route has to know what it is talking to.
    */
   url: string;
