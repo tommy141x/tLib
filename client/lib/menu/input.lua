@@ -31,11 +31,30 @@ local bindings = {
     { name = 'accept', controls = { 176, 201, 106 }, release = true },
     -- 181/180 are the scroll wheel: single-frame presses, so they never feed the
     -- hold ladder, and they yield to the weapon wheel below.
-    { name = 'up', controls = { 172, 188 }, wheel = { 181 }, repeatable = true },
-    { name = 'down', controls = { 173, 187 }, wheel = { 180 }, repeatable = true },
-    { name = 'left', controls = { 174, 189 }, repeatable = true },
-    { name = 'right', controls = { 175, 190 }, repeatable = true },
+    { name = 'up', controls = { 172, 188 }, wheel = { 181 }, repeatable = true, axis = true },
+    { name = 'down', controls = { 173, 187 }, wheel = { 180 }, repeatable = true, axis = true },
+    { name = 'left', controls = { 174, 189 }, repeatable = true, axis = true },
+    { name = 'right', controls = { 175, 190 }, repeatable = true, axis = true },
 }
+
+-- The four directional controls are bound to the left STICK as well as to the D-pad
+-- and the arrow keys, and the engine's own press threshold on an analogue axis is low
+-- enough that a pad resting off-centre reads as a held direction. Reported as an Xbox
+-- controller's left stick firing a radio sound with nothing bound to it: the stick was
+-- navigating the open menu, and the consumer's row sound came with the move.
+--
+-- So the axis bindings do not use the engine's edge at all, WHERE A MAGNITUDE CAN BE READ.
+-- The deflection is read as a magnitude and the press edge is derived here. A D-pad press
+-- and an arrow key both report 1.0, so they behave exactly as before; nothing a stick does
+-- at rest reaches 0.5. On a host with no GetDisabledControlNormal the engine's edge comes
+-- back instead: treating an unreadable magnitude as zero left the menu with no directional
+-- navigation at all, which is a worse failure than the drift the deadzone removes.
+local AXIS_DEADZONE = 0.5
+
+--- Deflection per axis control from the previous frame, so the press edge can be
+--- derived. `nil` for a control never sampled in this menu session: the first sample
+--- must not fire, or a stick already held when the menu opens navigates immediately.
+local axisDown = {}
 -- 44/21/22/23/75 share a physical controller button with accept/back; letting
 -- them through makes the character jump or leave a vehicle while navigating.
 local blocked = { 20, 24, 25, 27, 44, 68, 69, 70, 92, 114, 140, 141, 142, 200, 257, 263, 264 }
@@ -51,6 +70,36 @@ local function repeatDelay(times)
 end
 
 local function yes(value) return value == true or value == 1 end
+
+--- One read per axis control per frame, because the press edge is consumed by reading
+--- it: the suppression check and the navigation loop below both ask about the same
+--- controls in the same frame.
+local function sampleAxes()
+    local analogue = type(GetDisabledControlNormal) == 'function'
+    local frame = {}
+    for _, binding in ipairs(bindings) do
+        if binding.axis then
+            for _, control in ipairs(binding.controls) do
+                if frame[control] == nil then
+                    local down, pressed
+                    if analogue then
+                        local normal = GetDisabledControlNormal(0, control)
+                        if type(normal) ~= 'number' then normal = 0 end
+                        if normal < 0 then normal = -normal end
+                        down = normal >= AXIS_DEADZONE
+                        pressed = down and axisDown[control] == false
+                    else
+                        down = yes(IsDisabledControlPressed(0, control))
+                        pressed = yes(IsDisabledControlJustPressed(0, control))
+                    end
+                    frame[control] = { down = down, pressed = pressed }
+                    axisDown[control] = down
+                end
+            end
+        end
+    end
+    return frame
+end
 
 -- The weapon wheel is disabled only for a gamepad sitting on a slider or list row,
 -- where left/right would fight it; the browser reports the highlighted row kind.
@@ -92,6 +141,9 @@ function I.isTyping() return typing end
 function I.setVisible(active, onClose)
     generation = generation + 1
     visible = active == true
+    -- Dropped, not zeroed: an unsampled control never reports a press, so a stick held
+    -- as the menu opens is read as already-deflected rather than as a fresh move.
+    axisDown = {}
     I.text(false)
     -- Closing while suspended must not leave the browser hidden, or the next open
     -- draws nothing.
@@ -138,11 +190,15 @@ function I.setVisible(active, onClose)
                 -- Suppression lifts on the same frame the held key is released, and
                 -- accept/back fire on that edge. Skip the frame or dismissing a
                 -- prompt immediately re-activates a row.
+                local axes = sampleAxes()
                 local justLifted = false
                 if suppressUntilRelease then
                     local held = false
                     for _, binding in ipairs(bindings) do
-                        for _, control in ipairs(binding.controls) do held = held or yes(IsDisabledControlPressed(0, control)) end
+                        for _, control in ipairs(binding.controls) do
+                            if binding.axis then held = held or axes[control].down
+                            else held = held or yes(IsDisabledControlPressed(0, control)) end
+                        end
                     end
                     if not held then suppressUntilRelease = false; repeats = {}; justLifted = true end
                 end
@@ -151,9 +207,14 @@ function I.setVisible(active, onClose)
                     if suppressUntilRelease or justLifted then break end
                     local pressed, held = false, false
                     for _, control in ipairs(binding.controls) do
-                        if binding.release then pressed = pressed or yes(IsDisabledControlJustReleased(0, control))
-                        else pressed = pressed or yes(IsDisabledControlJustPressed(0, control)) end
-                        held = held or yes(IsDisabledControlPressed(0, control))
+                        if binding.axis then
+                            pressed = pressed or axes[control].pressed
+                            held = held or axes[control].down
+                        else
+                            if binding.release then pressed = pressed or yes(IsDisabledControlJustReleased(0, control))
+                            else pressed = pressed or yes(IsDisabledControlJustPressed(0, control)) end
+                            held = held or yes(IsDisabledControlPressed(0, control))
+                        end
                     end
                     -- A wheel notch is a one-frame press with no hold: it moves the
                     -- row once and never enters the ladder below.

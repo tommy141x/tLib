@@ -163,6 +163,12 @@ export default function Menu() {
   // confirmedItem memo, so a plain bump would be invisible to the reactive
   // graph and leave a stale confirmation over an action no longer valid.
   const [epoch, setEpoch] = createSignal(0);
+  // ...and a plain mirror for the captures that happen in the same tick as a bump.
+  // Solid 2 holds a signal write until flush, so `showMenu(id); epoch()` still reads
+  // the old value: navigate() judged every painted entry's reply stale and dropped it,
+  // refusals included (tMenu's entry-handshake tests caught it).
+  let currentEpoch = 0;
+  const bumpEpoch = () => setEpoch(++currentEpoch);
   let search!: HTMLInputElement;
   let feedback: HTMLTextAreaElement | undefined;
   let panel!: HTMLElement;
@@ -470,7 +476,9 @@ export default function Menu() {
     const item = menu()?.items.find((item) => item.id === target.request.itemId);
     return (
       state.visible &&
-      target.epoch === epoch() &&
+      // epoch() keeps the memo subscribed; the mirror is what is compared, so a check
+      // in the same tick as a bump does not read the pre-flush value.
+      (epoch(), target.epoch === currentEpoch) &&
       target.request.menuId === menuId() &&
       target.context === context() &&
       item &&
@@ -517,7 +525,7 @@ export default function Menu() {
   // Everyone else reads the store, which is the same list one tick later.
   function showMenu(id: string, pages: readonly MenuPage[] = state.menus) {
     if (!pages.some((entry) => entry.id === id)) return;
-    setEpoch((value) => value + 1);
+    bumpEpoch();
     setMenuId(id);
     setQuery("");
     setSearchOpen(false);
@@ -561,7 +569,7 @@ export default function Menu() {
     if (painted) showMenu(id);
     // After the optimistic paint, since showMenu bumps the epoch: this is the
     // generation the reply is judged against.
-    const generation = epoch();
+    const generation = currentEpoch;
     // Only a page actually waited on gets an indicator; under 120ms reads as
     // a flicker.
     window.clearTimeout(navigationTimer);
@@ -575,7 +583,7 @@ export default function Menu() {
     if (
       disposed ||
       serial !== navigationSerial ||
-      generation !== epoch() ||
+      generation !== currentEpoch ||
       !state.visible ||
       closing() ||
       menuId() !== (painted ? id : from) ||
@@ -771,7 +779,7 @@ export default function Menu() {
       if (
         stillCurrent &&
         state.visible &&
-        target.epoch === epoch() &&
+        target.epoch === currentEpoch &&
         menuId() === target.request.menuId &&
         currentItem &&
         !currentItem.disabled &&
@@ -785,7 +793,7 @@ export default function Menu() {
       if (
         result.nextMenu &&
         state.visible &&
-        target.epoch === epoch() &&
+        target.epoch === currentEpoch &&
         menuId() === target.request.menuId &&
         menu()?.contextKey === target.request.contextKey
       )
@@ -921,7 +929,7 @@ export default function Menu() {
       confirm: item.confirm,
       label: item.label,
       context: context(),
-      epoch: epoch(),
+      epoch: currentEpoch,
     };
     if (item.confirm) {
       setConfirmChoice(false);
@@ -1197,10 +1205,14 @@ export default function Menu() {
       void request("input", { active: open });
     }
   );
+  // Tracks each page's id and parent, not just `state.menus`: the store reconciles that
+  // array in place, so an effect on the array alone never re-ran for pages added later,
+  // and the missing-page fallback below fell through to main from any page that had
+  // arrived after the first snapshot.
   createEffect(
-    () => state.menus,
-    (menus) => {
-      for (const entry of menus) parents.set(entry.id, entry.parent);
+    () => state.menus.map((entry) => [entry.id, entry.parent] as const),
+    (pairs) => {
+      for (const [id, parent] of pairs) parents.set(id, parent);
     }
   );
   // Only the page vanishing matters: tracking the fallback lookup too would make
@@ -1263,7 +1275,7 @@ export default function Menu() {
     (visible) => {
       if (visible) queueMicrotask(() => panel?.focus());
       else {
-        setEpoch((value) => value + 1);
+        bumpEpoch();
         setTextEditing(false);
         setConfirmation(undefined);
         resetFeedback();
