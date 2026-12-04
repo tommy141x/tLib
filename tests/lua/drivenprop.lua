@@ -434,6 +434,17 @@ test('hasMoved catches ROTATION ON THE SPOT', function()
     if not DP.hasMoved(last, turned) then fail('missed a rotation on the spot') end
 end)
 
+test('hasMoved catches ROLL, which leaves fwd and pos alone', function()
+    -- A body rocking on its suspension rolls about its own forward axis: fwd and
+    -- the origin barely move while up and right swing. Checking fwd alone left a
+    -- scaled dash prop frozen while the cabin shook around it.
+    local last = { fx = 0, fy = 1, fz = 0, px = 0, py = 0, pz = 0, ux = 0, uy = 0, uz = 1 }
+    local rolled = identityBasis(0, 0, 0)
+    rolled.up = vec(0.02, 0, 0.9998)
+    rolled.right = vec(0.9998, 0, -0.02)
+    if not DP.hasMoved(last, rolled) then fail('missed a roll') end
+end)
+
 local function freshDriver()
     matrixWrites = {}
     return DP.create()

@@ -163,17 +163,22 @@ end
 --- Has the parent moved enough to be worth rewriting a prop's matrix? The whole
 --- of the "a parked car is free" optimisation. The forward vector as well as the
 --- position, because a vehicle rotating on the spot moves its props without
---- moving its origin. Thresholds are a "has anything happened" test, not a
---- visual tolerance.
---- @param last table|nil  { fx, fy, fz, px, py, pz }, or nil for "never written"
+--- moving its origin. The up vector too, because a body rolling on its suspension
+--- swings up and right while fwd and the origin barely move: without it a scaled
+--- dash prop sat still while the cabin rocked around it. Thresholds are a "has
+--- anything happened" test, not a visual tolerance.
+--- @param last table|nil  { fx, fy, fz, ux, uy, uz, px, py, pz }, or nil for "never written"
 --- @param basis table      the parent's matrix now
 --- @return boolean
 function DrivenProp.hasMoved(last, basis)
     if last == nil then return true end
-    local f, p = basis.fwd, basis.pos
+    local f, u, p = basis.fwd, basis.up, basis.pos
     return math.abs(f.x - last.fx) > 1e-4
         or math.abs(f.y - last.fy) > 1e-4
         or math.abs(f.z - last.fz) > 1e-4
+        or math.abs(u.x - (last.ux or u.x)) > 1e-4
+        or math.abs(u.y - (last.uy or u.y)) > 1e-4
+        or math.abs(u.z - (last.uz or u.z)) > 1e-4
         or math.abs(p.x - last.px) > 1e-3
         or math.abs(p.y - last.py) > 1e-3
         or math.abs(p.z - last.pz) > 1e-3
@@ -258,6 +263,7 @@ function DrivenProp.create(opts)
 
         entry.last = {
             fx = basis.fwd.x, fy = basis.fwd.y, fz = basis.fwd.z,
+            ux = basis.up.x, uy = basis.up.y, uz = basis.up.z,
             px = basis.pos.x, py = basis.pos.y, pz = basis.pos.z,
         }
         return true
@@ -315,6 +321,7 @@ function DrivenProp.create(opts)
                         m.ax, m.ay, m.az)
                     entry.last = {
                         fx = basis.fwd.x, fy = basis.fwd.y, fz = basis.fwd.z,
+                        ux = basis.up.x, uy = basis.up.y, uz = basis.up.z,
                         px = basis.pos.x, py = basis.pos.y, pz = basis.pos.z,
                     }
                     written = written + 1
