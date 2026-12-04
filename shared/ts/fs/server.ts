@@ -54,6 +54,13 @@ export type WriteResourceFileResult = true | string;
 function resolveWithinResource(resourceName: unknown, relative: unknown): string | null {
   if (typeof relative !== "string" || relative.length === 0) return null;
   if (relative.includes("\0")) return null;
+  // path.resolve follows the host OS. On Linux a backslash is an ordinary filename
+  // character, so `C:\x`, `\\server\share\x` and `a\..\..\x` resolved inside the root
+  // and were written as files with literal backslashes in their names, while Windows
+  // rejected the same input. Refuse them before resolving so every host agrees.
+  if (relative.includes("\\") || /^[A-Za-z]:/.test(relative) || relative.startsWith("//")) {
+    return null;
+  }
   if (typeof resourceName !== "string" || resourceName.length === 0) return null;
   if (/[\\/\0]/.test(resourceName)) return null;
 
