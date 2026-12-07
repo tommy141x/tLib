@@ -182,8 +182,8 @@ export const performPost: PostFn = (url, body, headers, done) => {
  * events and read nothing, and a leak costs a daily event budget, not data. So
  * it is rotatable, and rotating it stops older installs reporting.
  */
-// Provision a tWeb api_keys token scoped analytics:ingest; production preflight refuses an empty key.
-export const TLIB_ANALYTICS_KEY = "";
+// tWeb limits this one key per server and lets it write `tlib.*` events only.
+export const TLIB_ANALYTICS_KEY = "tgs_m0k7g-5Pjexuw6MpORpyWI0u7si4AoAiSJSYX289aNU"; // gitleaks:allow
 
 function credential(): string {
   let override = "";
