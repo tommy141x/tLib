@@ -110,10 +110,10 @@ local function announce(resource, opts)
     if not consent or not consent.enabled then return end
     announced[opts.product] = true
     local line = ('^5[%s]^7 Sends crash reports and a daily usage count to TIMMYG Studios. '
-        .. 'No player names, identifiers, IPs or chat. Nothing is sent for the first 5 minutes. '
-        .. 'Turn it off with Config.Telemetry = false in %s.'):format(opts.name, opts.configPath)
+        .. 'No player identifiers, IPs or chat. Nothing is sent for 5 minutes after tLib starts. '
+        .. 'Turn it off by setting Telemetry to false in %s.'):format(opts.name, opts.configPath)
     if opts.missing then
-        line = line .. ' Your config has no Config.Telemetry line yet; add it there.'
+        line = line .. ' Your config has no Telemetry line yet, so add one next to your other settings.'
     end
     print(line)
     print(('^5[%s]^7 What is sent: %s'):format(opts.name, DOCS))

@@ -9,16 +9,25 @@ published: true
 tRadio and tCAD report their own errors to us, and send a small usage count once a day. It is **on**
 until you turn it off. Every other script of ours sends nothing unless you ask for it.
 
-Each script says so in your server console when it starts. Nothing is sent for the first five
-minutes, so you can turn it off before anything leaves your server.
+Each script says so in your server console when it starts, and nothing is sent for five minutes
+after tLib starts.
 
 ## Turning it off
 
-In that script's config (`config/config.lua` for tRadio, `config.lua` for tCAD), then restart it:
+For tRadio, in `config/config.lua`, set the line in section 12. It lives inside the `Config = { }`
+block, so keep the comma:
+
+```lua
+Telemetry          = false,
+```
+
+For tCAD, in `config.lua`:
 
 ```lua
 Config.Telemetry = false
 ```
+
+Restart the script afterwards.
 
 Updating a script doesn't add the line to a config you already have. A missing line counts as on, so
 add it if you want it off.
@@ -49,14 +58,15 @@ from tLib's `data.json` to get a new one.
 
 ## What is never sent
 
-- player names, identifiers or IP addresses
+- player identifiers or IP addresses
 - chat, radio audio, call text or records
-- your licence key, server name or any convar value
+- your licence key, server name or passwords
 - anything from other resources, or from the config and hook files you edit
 
 Before an error leaves your server, tLib removes player identifiers, the names of players online,
 your server's name, web and IP addresses, email addresses, passwords and tokens, folder paths and
-anything in quotes that isn't a name from our code.
+anything in quotes that isn't a name from our code. We don't collect player names, but one written
+into an error some other way, say by a player who has already left, could still be in the text.
 
 Our endpoint sees your server's IP address, as any web server does. We don't store it with reports.
 Our host keeps request logs for at most 7 days.
@@ -74,8 +84,8 @@ from your players' computers, so tell them if you turn it on.
 ## Where it goes
 
 To `timmygstudios.com`, run by TIMMYG Studios on Cloudflare, with error tracking and counts on our own
-server in the United States. Reports are kept for up to 90 days; our error tracker keeps the most
-recent ones until newer ones replace them. We use them to find and fix faults, on the basis of our
+server in the United States. Raw reports are deleted after 90 days. Our error tracker is limited by count
+instead: it keeps the newest 1,500 per script. The daily counts carry no ID and are kept. We use them to find and fix faults, on the basis of our
 legitimate interest in shipping scripts that work. To object, turn it off. To ask what we hold or have
 it deleted, see our [privacy policy](/legal#privacy) and send us your `telemetryId`.
 
