@@ -56,7 +56,7 @@ import {
 const WINDOWS_HOME = `C:${String.fromCharCode(92)}Users${String.fromCharCode(92)}Tommy${String.fromCharCode(92)}Documents`;
 
 describe("the event names are tWeb's", () => {
-  test("all five, exactly", () => {
+  test("all six, exactly", () => {
     // An undeclared name is refused PER EVENT and counted on their dashboard.
     expect([...DIAG_EVENTS]).toEqual([
       "tlib.error_reported",
@@ -64,6 +64,7 @@ describe("the event names are tWeb's", () => {
       "tlib.crash_reported",
       "tlib.slow_operation",
       "tlib.environment_reported",
+      "tlib.usage_reported",
     ]);
   });
 });

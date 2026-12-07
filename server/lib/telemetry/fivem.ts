@@ -33,6 +33,12 @@ interface Host {
   GetCurrentResourceName?: GetCurrentResourceNameFn;
   GetResourcePath?: GetResourcePathFn;
   PerformHttpRequest?: PerformHttpRequestFn;
+  GetNumPlayerIndices?: () => number;
+  GetPlayerFromIndex?: (index: number) => string;
+  GetPlayerName?: (player: string) => string | null;
+  GetResourceState?: (resource: string) => string;
+  GetNumResourceMetadata?: (resource: string, key: string) => number;
+  GetResourceMetadata?: (resource: string, key: string, index: number) => string | null;
 }
 
 const host = (): Host => globalThis as unknown as Host;
@@ -63,6 +69,17 @@ export const fGetCurrentResourceName = (): string => host().GetCurrentResourceNa
 
 export const fGetResourcePath = (resourceName: string): string | null =>
   host().GetResourcePath?.(resourceName) ?? null;
+
+export const fGetNumPlayerIndices = (): number => host().GetNumPlayerIndices?.() ?? 0;
+export const fGetPlayerFromIndex = (index: number): string =>
+  host().GetPlayerFromIndex?.(index) ?? "";
+export const fGetPlayerName = (player: string): string => host().GetPlayerName?.(player) ?? "";
+export const fGetResourceState = (resource: string): string =>
+  host().GetResourceState?.(resource) ?? "missing";
+export const fGetNumResourceMetadata = (resource: string, key: string): number =>
+  host().GetNumResourceMetadata?.(resource, key) ?? 0;
+export const fGetResourceMetadata = (resource: string, key: string, index: number): string =>
+  host().GetResourceMetadata?.(resource, key, index) ?? "";
 
 /** `undefined` when the host has no HTTP client, which `performPost` treats as a failure. */
 export const fPerformHttpRequest = (

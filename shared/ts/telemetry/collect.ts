@@ -137,6 +137,9 @@ export function installDiagnostics(opts: InstallOptions): Diagnostics {
   };
 
   let enabled = false;
+  // The player's hardware is a separate answer: nothing about their machine
+  // leaves the page unless the server owner turned that on.
+  let hardwareAllowed = false;
   let stopped = false;
   let dropped = 0;
   const events: DiagEvent[] = [];
@@ -315,12 +318,16 @@ export function installDiagnostics(opts: InstallOptions): Diagnostics {
     if (events.length === 0) return;
     if (!isNUI()) return;
 
+    const taken = events.splice(0, events.length);
     const batch: DiagFlush = {
       context,
-      events: events.splice(0, events.length),
+      events: hardwareAllowed
+        ? taken
+        : taken.filter((e) => e.event !== "tlib.environment_reported"),
       dropped,
     };
     dropped = 0;
+    if (batch.events.length === 0 && batch.dropped === 0) return;
     // `fetchNui` never rejects: a flush that could throw would turn one bug into
     // an unhandled rejection, which this module would capture and try to flush.
     // `await`ed so two flushes cannot interleave.
@@ -338,7 +345,9 @@ export function installDiagnostics(opts: InstallOptions): Diagnostics {
    * decide for itself, last writer wins.
    */
   const unsubscribeConsent = onNuiEvent<{ enabled?: unknown }>("tlib:diag:consent", (data) => {
-    const next = (data as { enabled?: unknown } | undefined)?.enabled === true;
+    const answer = data as { enabled?: unknown; hardware?: unknown } | undefined;
+    const next = answer?.enabled === true;
+    hardwareAllowed = next && answer?.hardware === true;
     // Not via the returned handle — it does not exist yet on this line, and going
     // through a closure would make the subscription depend on construction order.
     enabled = next;

@@ -1,6 +1,7 @@
 /**
- * Consent. One fact, one control: the convar HIDES the switch, it is not an
- * `or`, and the server is the only authority. The hub has no switch any more.
+ * Consent, per resource, decided only here on the server. "Off" from any source
+ * wins; a script that declared itself through `tlib.telemetry.configure` is on
+ * unless its config says otherwise, and everything else stays opt-in.
  * Design notes: docs/internal/telemetry-consent.md.
  */
 
@@ -22,7 +23,39 @@ export const CONSENT_FILE = "telemetry-consent.json";
  */
 export const TELEMETRY_KEY_CONVAR = "tlib_telemetry_key";
 
-export type ConsentSource = "convar" | "switch" | "default";
+export type ConsentSource = "convar" | "config" | "switch" | "default";
+
+/** What a script said about itself. Keyed by its folder name's slug. */
+export interface Declaration {
+  /** Studio product slug. Replaces the owner's folder name on the wire. */
+  product: string;
+  version: string;
+  /** `Config.Telemetry`. */
+  enabled: boolean;
+  /** `Config.TelemetryHardware`: the player's OS, RAM bucket, GPU and CPU. */
+  hardware: boolean;
+  /** Names of the feature toggles that are on. */
+  features: string[];
+}
+
+const declared = new Map<string, Declaration>();
+
+export function declare(resource: string, declaration: Declaration): void {
+  declared.set(resource, declaration);
+}
+
+export function declarationFor(resource: string): Declaration | undefined {
+  return declared.get(resource);
+}
+
+export function declarations(): ReadonlyMap<string, Declaration> {
+  return declared;
+}
+
+/** Tests only. */
+export function resetDeclarations(): void {
+  declared.clear();
+}
 
 export interface Consent {
   enabled: boolean;
@@ -127,24 +160,45 @@ export function setStoredSwitch(enabled: boolean): SetConsentResult {
 }
 
 /**
- * THE answer. Not memoised: a cached verdict means a mid-session convar or
- * switch change silently does nothing. Called once per flush, not per event.
+ * THE answer for one resource (`""` for "no particular one"). Not memoised: a
+ * cached verdict means a mid-session convar or config change silently does
+ * nothing.
  */
-export function resolve(): Consent {
+export function resolve(resource = ""): Consent {
   const convar = readConvar();
-  if (convar.set) {
-    return {
-      enabled: convar.enabled,
-      source: "convar",
-      locked: true,
-      convarValue: convar.raw,
-    };
+  const fromConvar = {
+    enabled: convar.enabled,
+    source: "convar" as const,
+    locked: true,
+    convarValue: convar.raw,
+  };
+  if (convar.set && !convar.enabled) return fromConvar;
+  const own = declared.get(resource);
+  if (own && !own.enabled) {
+    return { enabled: false, source: "config", locked: true, convarValue: "" };
   }
+  if (convar.set) return fromConvar;
+  if (own) return { enabled: true, source: "config", locked: true, convarValue: "" };
   const stored = readStoredSwitch();
   if (stored !== null) {
     return { enabled: stored, source: "switch", locked: false, convarValue: "" };
   }
   return { enabled: false, source: "default", locked: false, convarValue: "" };
+}
+
+/** Whether anything at all may be sent. With no, the transport makes no request. */
+export function anyEnabled(): boolean {
+  if (resolve().enabled) return true;
+  return [...declared.keys()].some((resource) => resolve(resource).enabled);
+}
+
+/**
+ * Whether a resource may report the player's hardware. A declared script has to
+ * say so; an undeclared one is only ever on because the owner opted in.
+ */
+export function hardwareAllowed(resource: string): boolean {
+  if (!resolve(resource).enabled) return false;
+  return declared.get(resource)?.hardware ?? true;
 }
 
 /**

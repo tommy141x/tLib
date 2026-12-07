@@ -1,5 +1,5 @@
 --[[
-    tLib/shared/imports/telemetry — opt-in diagnostics (shared half).
+    tLib/shared/imports/telemetry — diagnostics (shared half).
     One file with a branch, not shared+client: imports.lua concatenates them.
     Design notes: docs/internal/telemetry-consent.md and
     docs/internal/telemetry-wire-contract.md.
@@ -7,6 +7,8 @@
 ]]
 
 local Telemetry = {}
+
+local isServer = type(IsDuplicityVersion) == 'function' and IsDuplicityVersion()
 
 Telemetry.CONVAR = 'tlib_telemetry'
 
@@ -31,6 +33,7 @@ Telemetry.EVENT_WARNING = 'tlib.warning_reported'
 Telemetry.EVENT_CRASH = 'tlib.crash_reported'
 Telemetry.EVENT_SLOW = 'tlib.slow_operation'
 Telemetry.EVENT_ENVIRONMENT = 'tlib.environment_reported'
+Telemetry.EVENT_USAGE = 'tlib.usage_reported' -- written by tLib's server only
 
 --- Dimension caps, tWeb's. A longer value is truncated here rather than there.
 Telemetry.CAP_RESOURCE = 32
@@ -332,17 +335,25 @@ function Telemetry.createTimers(opts)
     return timers
 end
 
-local isServer = type(IsDuplicityVersion) == 'function' and IsDuplicityVersion()
 
 --- The consent answer, cached. A cache, not an authority -- the server decides
 --- and re-checks before every POST. See docs/internal/telemetry-consent.md.
 local consentCache = { enabled = false, source = 'default', locked = false }
 
+--- The consuming resource's name, or `''` outside a FiveM runtime. Guarded like
+--- every file-scope native call here: a Lua test harness has no
+--- GetCurrentResourceName, and an unguarded call made `warn` fatal under
+--- fengari, which exits zero on an unhandled error.
+local function resourceName()
+    if type(GetCurrentResourceName) ~= 'function' then return '' end
+    return GetCurrentResourceName() or ''
+end
+
 --- Ask tLib for the real answer. Server VMs only. pcall'd at two levels: an
 --- export that throws returns nil and the real error vanishes.
 local function refreshConsentFromTLib()
     if not isServer then return end
-    local ok, raw = pcall(function() return exports['tLib']:DiagConsent() end)
+    local ok, raw = pcall(function() return exports['tLib']:DiagConsent(resourceName()) end)
     if not ok or type(raw) ~= 'string' or raw == '' then return end
     local decoded
     ok, decoded = pcall(json.decode, raw)
@@ -359,13 +370,32 @@ function Telemetry.consent()
     return consentCache
 end
 
---- The consuming resource's name, or `''` outside a FiveM runtime. Guarded like
---- every file-scope native call here: a Lua test harness has no
---- GetCurrentResourceName, and an unguarded call made `warn` fatal under
---- fengari, which exits zero on an unhandled error.
-local function resourceName()
-    if type(GetCurrentResourceName) ~= 'function' then return '' end
-    return GetCurrentResourceName() or ''
+local declaration
+
+--- Server side, once at start: put this script's reports under its own config
+--- switch. Without a call a script reports only on a server that set
+--- `tlib_telemetry`.
+---@param opts table  { product, name, enabled, hardware, features, configPath }
+---   `enabled` is `Config.Telemetry` as written, so a missing key reads as on
+---   and the startup notice can say the line is missing.
+function Telemetry.configure(opts)
+    if not isServer or type(opts) ~= 'table' then return end
+    local features = {}
+    for name, on in pairs(opts.features or {}) do
+        if on then features[#features + 1] = name end
+    end
+    declaration = {
+        product = opts.product,
+        name = opts.name or opts.product,
+        enabled = opts.enabled ~= false,
+        missing = opts.enabled == nil,
+        hardware = opts.hardware == true,
+        features = features,
+        configPath = opts.configPath or 'config.lua',
+        version = type(GetResourceMetadata) == 'function'
+            and (GetResourceMetadata(resourceName(), 'version', 0) or '') or '',
+    }
+    pcall(function() exports['tLib']:DeclareTelemetry(resourceName(), declaration) end)
 end
 
 local function context(surface)
@@ -517,11 +547,19 @@ if not isServer and type(RegisterNetEvent) == 'function' then
 
     RegisterNetEvent(Telemetry.CONSENT_EVENT, function(payload)
         if type(payload) ~= 'table' then return end
-        consentCache = {
-            enabled = payload.enabled == true,
-            source = payload.source or 'default',
-            locked = payload.locked == true,
-        }
+        local own = type(payload.resources) == 'table'
+            and payload.resources[Telemetry.slug(resourceName(), Telemetry.CAP_RESOURCE)]
+        if own then
+            consentCache = { enabled = own.enabled == true, hardware = own.hardware == true,
+                source = 'config', locked = true }
+        else
+            consentCache = {
+                enabled = payload.enabled == true,
+                hardware = payload.enabled == true,
+                source = payload.source or 'default',
+                locked = payload.locked == true,
+            }
+        end
         if hasUIFrame then
             pcall(SendNUIMessage, { action = 'tlib:diag:consent', data = consentCache })
         end
@@ -547,6 +585,11 @@ if not isServer and type(RegisterNetEvent) == 'function' then
             local ok = pcall(function()
                 if type(data) ~= 'table' then return end
                 if not consentCache.enabled then return end
+                -- The server looks the script up by folder name, which the
+                -- NUI bundle cannot know.
+                if type(data.context) == 'table' then
+                    data.context.resource = Telemetry.slug(resourceName(), Telemetry.CAP_RESOURCE)
+                end
                 pcall(TriggerServerEvent, Telemetry.INGEST_EVENT, json.encode({
                     context = data.context,
                     events = data.events,
@@ -560,6 +603,10 @@ elseif isServer and type(CreateThread) == 'function' then
     CreateThread(function()
         Wait(2000)
         while true do
+            -- Again every pass: a restarted tLib has forgotten every script.
+            if declaration then
+                pcall(function() exports['tLib']:DeclareTelemetry(resourceName(), declaration) end)
+            end
             refreshConsentFromTLib()
             send()
             Wait(15000)

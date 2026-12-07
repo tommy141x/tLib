@@ -23,6 +23,7 @@ export const DIAG_EVENTS = [
   "tlib.crash_reported",
   "tlib.slow_operation",
   "tlib.environment_reported",
+  "tlib.usage_reported",
 ] as const;
 
 export type DiagEventName = (typeof DIAG_EVENTS)[number];
@@ -163,7 +164,7 @@ export function versionSlug(value: unknown): string {
  * are not in the charset and map to `.`, keeping the `:line` suffix. Separate from
  * `slug` because that mapping is right for a path and wrong for prose.
  */
-export function pathSlug(value: unknown, maxLength = DIMENSION_CAPS.location): string {
+export function pathSlug(value: unknown, maxLength: number = DIMENSION_CAPS.location): string {
   if (typeof value !== "string") return "";
   return slug(value.replace(/[\\/]+/g, "."), maxLength);
 }

@@ -49,12 +49,12 @@ exports['tLib']:ShowToast(nil, 'success', 'tLib is running', 'Installed correctl
 
 ## Diagnostics
 
-Off unless you set it. One line sends us the faults in **our** code — errors, warnings,
-renderer crashes and slow-operation outliers — with no IP, no licence key, no server name
-and no player identifiers:
+tRadio and tCAD send us their error reports and a daily usage count, with no player names,
+identifiers, IPs, licence key or server name. They say so in the console when they start. This
+turns it off for everything:
 
 ```txt title="server.cfg"
-set tlib_telemetry 1
+set tlib_telemetry 0
 ```
 
 Nothing is gated behind it. [Diagnostics](/docs/tLib/telemetry) is the full account of what

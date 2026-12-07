@@ -251,3 +251,52 @@ export function scrub(text: unknown): string {
   if (typeof text !== "string") return "";
   return redactSecrets(scrubIdentifiers(scrubPaths(scrubIdentifying(text))));
 }
+
+const NUI_URL = /\b(?:https?|nui):\/\/(?:cfx-nui-)?[\w.-]*?\/(?=[\w./-]*\.(?:js|mjs|css|html))/gi;
+const URL_SHAPE =
+  /\b(?:https?|wss?|ftp|mongodb(?:\+srv)?|mysql|postgres(?:ql)?|redis):\/\/[^\s'"<>)]+/gi;
+const EMAIL = /\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b/g;
+const WINDOWS_PATH =
+  /(?:\b[A-Za-z]:|\\\\[\w.-]+)[\\/](?:[^\n:*?"<>|]*[\\/])?([^\n\\/:*?"<>|\s)']*)/g;
+// Not after a word, `@`, `:` or `/`: that keeps `@res/server/x.lua` and `citizen:/…`.
+const UNIX_PATH = /(?<![\w@.:/<>-])\/(?:[^\s/:'")]+\/)+([^\s/:'")]*)/g;
+const HOSTNAME =
+  /\b(?:[a-z0-9-]+\.)+(?:com|net|org|gg|io|me|dev|xyz|co|uk|de|fr|br|nl|app|host|online|site|pro|us|ca|au|pl|ru|es|it|se|cloud|live|tv|cc|info|eu|city|world|fun|club)(?::\d+)?(?![\w.(-])/gi;
+const IPV6 = /\b(?:[0-9a-f]{1,4}:){3,7}[0-9a-f]{1,4}\b/gi;
+// A quote only opens after a non-word character, so `can't` is not one.
+const QUOTED = /(?<![A-Za-z0-9])(["'`])((?:(?!\1)[^\n])*)\1(?![A-Za-z0-9])/g;
+/** What Lua and V8 put in front of a name that came from the code, not from data. */
+const CODE_NAME_LEAD =
+  /(?:field|local|global|upvalue|method|function|constant|reading|setting|to)\s+$/;
+const CODE_NAME = /^[A-Za-z_$][\w$.]{0,48}$/;
+
+/**
+ * An error message or stack, before it leaves a server. Stricter than `scrub`:
+ * a message can quote anything the script was handling, so every quoted value
+ * goes unless the runtime itself says it is a name from the code, and so do
+ * addresses, absolute paths and the values the caller knows (player names,
+ * server name, licence key).
+ */
+export function scrubReport(text: unknown, known: readonly string[] = []): string {
+  if (typeof text !== "string") return "";
+  let out = text;
+  for (const value of [...known].sort((a, b) => b.length - a.length)) {
+    const v = value.trim();
+    if (v.length < MIN_IDENTIFYING_LENGTH) continue;
+    out = out.replace(new RegExp(escapeRegExp(v), "gi"), REDACTED);
+  }
+  out = out
+    .replace(NUI_URL, "nui/")
+    .replace(URL_SHAPE, "<url>")
+    .replace(EMAIL, "<email>")
+    .replace(WINDOWS_PATH, "<path>/$1")
+    .replace(UNIX_PATH, "<path>/$1")
+    .replace(HOSTNAME, "<host>")
+    .replace(IPV6, REDACTED)
+    .replace(QUOTED, (all, quote: string, inner: string, at: number, whole: string) =>
+      CODE_NAME.test(inner) && CODE_NAME_LEAD.test(whole.slice(0, at))
+        ? all
+        : `${quote}${REDACTED}${quote}`
+    );
+  return scrub(out);
+}

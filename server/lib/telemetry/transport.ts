@@ -54,6 +54,12 @@ export const REQUEST_TIMEOUT_MS = 15_000;
 /** How often the flusher runs. */
 export const FLUSH_INTERVAL_MS = 60_000;
 
+/**
+ * Nothing is sent in the first five minutes after tLib starts, so an owner who
+ * reads the startup notice can switch it off before anything has left.
+ */
+export const FIRST_SEND_DELAY_MS = 300_000;
+
 export type TransportVerdict =
   | "sent"
   | "empty"
@@ -97,7 +103,7 @@ export interface TransportOptions {
   store: Store;
   /** `StudioApi.baseUrl()`'s answer. Read per flush — the convar is a dev switch. */
   baseUrl: () => string;
-  /** `consent.resolve().enabled`. Asked on EVERY flush. */
+  /** `consent.anyEnabled()`. Asked on EVERY flush. */
   enabled: () => boolean;
   /** The per-install id, stamped onto every event's dimensions. */
   installId: () => string;
@@ -392,7 +398,9 @@ export function createTransport(opts: TransportOptions): Transport {
     flush,
     start() {
       if (timer) return;
+      const firstSendAt = now() + FIRST_SEND_DELAY_MS;
       timer = setInterval(() => {
+        if (now() < firstSendAt) return;
         try {
           flush();
         } catch (e) {

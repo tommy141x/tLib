@@ -44,7 +44,7 @@ installInference();
 // only line an operator writes, narrower than the four unrestricted grants it replaced.
 installSpawn();
 
-// Opt-in diagnostics, off by default; nothing collected or sent while opted out.
+// Diagnostics; nothing is collected or sent for a resource that is off.
 // The install id is not part of that promise — it rides every tWeb-bound request.
 installTelemetry();
 

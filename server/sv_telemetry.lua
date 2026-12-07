@@ -29,7 +29,7 @@ local ingestGate = Platform.rateLimit('telemetry:ingest', 5000)
 --- convar's value, the queue depth and the breaker state are operator-facing
 --- and stay server-side.
 local function clientConsent()
-    local ok, raw = pcall(function() return exports['tLib']:DiagConsent() end)
+    local ok, raw = pcall(function() return exports['tLib']:DiagConsent('') end)
     if not ok or type(raw) ~= 'string' or raw == '' then
         return { enabled = false, source = 'default', locked = false }
     end
@@ -42,6 +42,7 @@ local function clientConsent()
         enabled = decoded.enabled == true,
         source = decoded.source or 'default',
         locked = decoded.locked == true,
+        resources = decoded.resources,
     }
 end
 
@@ -94,6 +95,73 @@ CreateThread(function()
         Wait(60000)
     end
 end)
+
+-- Scripts that declared themselves, by folder name.
+local declared = {}
+local announced = {}
+
+local DOCS = 'https://timmygstudios.com/docs/tLib/telemetry'
+
+--- Said once per script per tLib run, and only when something will be sent.
+local function announce(resource, opts)
+    if announced[opts.product] then return end
+    local ok, raw = pcall(function() return exports['tLib']:DiagConsent(resource) end)
+    local consent = ok and type(raw) == 'string' and json.decode(raw)
+    if not consent or not consent.enabled then return end
+    announced[opts.product] = true
+    local line = ('^5[%s]^7 Sends crash reports and a daily usage count to TIMMYG Studios. '
+        .. 'No player names, identifiers, IPs or chat. Nothing is sent for the first 5 minutes. '
+        .. 'Turn it off with Config.Telemetry = false in %s.'):format(opts.name, opts.configPath)
+    if opts.missing then
+        line = line .. ' Your config has no Config.Telemetry line yet; add it there.'
+    end
+    print(line)
+    print(('^5[%s]^7 What is sent: %s'):format(opts.name, DOCS))
+end
+
+Platform.export('tLib', 'DeclareTelemetry', function(resource, opts)
+    if type(resource) ~= 'string' or type(opts) ~= 'table' or type(opts.product) ~= 'string' then
+        return false
+    end
+    local before = declared[resource]
+    local answer = ('%s %s'):format(tostring(opts.enabled), tostring(opts.hardware))
+    declared[resource] = answer
+    local ok, taken = pcall(function() return exports['tLib']:DiagDeclare(resource, json.encode(opts)) end)
+    if not ok or taken ~= true then return false end
+    announce(resource, opts)
+    if before ~= answer then TelemetryBroadcastConsent(nil) end
+    return true
+end)
+
+-- A script error is printed, not thrown anywhere we could catch it, so it is
+-- read off the console. Only for declared scripts, and only the error and its
+-- traceback lines: whatever the script prints next is not ours to collect.
+local raising = {}
+
+local function isFrame(message)
+    local plain = message:gsub('%^%d', '')
+    return plain:match('^%s*>') ~= nil or plain:match('^%s*at ') ~= nil
+end
+
+if type(RegisterConsoleListener) == 'function' then
+    RegisterConsoleListener(function(channel, message)
+        local resource = type(channel) == 'string' and channel:match('^script:(.+)$')
+        if not resource or not declared[resource] or type(message) ~= 'string' then return end
+        if raising[resource] then
+            if isFrame(message) and #raising[resource] < 40 then
+                raising[resource][#raising[resource] + 1] = message
+            end
+            return
+        end
+        if not message:find('SCRIPT ERROR', 1, true) then return end
+        raising[resource] = { message }
+        SetTimeout(0, function()
+            local text = table.concat(raising[resource]):sub(1, 8000)
+            raising[resource] = nil
+            pcall(function() exports['tLib']:DiagConsoleError(resource, text) end)
+        end)
+    end)
+end
 
 -- The consent API. `SetTelemetryConsent`, not the bundle's `DiagSetConsent`, is
 -- what a consumer must call -- this wrapper also tells already-connected

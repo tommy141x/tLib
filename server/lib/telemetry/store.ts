@@ -64,6 +64,8 @@ export interface Store {
   /** Drops since the last read, and zeroes the counter. */
   readDrops(): number;
   forget(src: number | null): void;
+  /** Drop everything queued for one product. */
+  discard(product: string): void;
   size(): { events: number };
   clear(): void;
 }
@@ -182,6 +184,12 @@ export function createStore(now: () => number = () => Date.now()): Store {
         return;
       }
       buckets.delete(src);
+    },
+
+    discard(product) {
+      for (let i = events.length - 1; i >= 0; i -= 1) {
+        if (events[i]?.dimensions.resource === product) events.splice(i, 1);
+      }
     },
 
     size() {

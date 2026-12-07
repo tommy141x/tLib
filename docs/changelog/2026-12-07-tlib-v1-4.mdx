@@ -1,0 +1,16 @@
+---
+product: tlib
+version: "1.4"
+date: "2026-12-07"
+order: 100
+---
+
+## Changes
+
+- **tRadio and tCAD now send us their error reports and a daily usage count.** This is new outbound
+  traffic from your server and it is on until you turn it off, with `Config.Telemetry = false` in the
+  script's config or `set tlib_telemetry 0` for all of them. No player names, identifiers, IP
+  addresses or chat are sent. [What is sent](/docs/tLib/telemetry).
+- Nothing is sent in the first five minutes after tLib starts, and each script says in the console
+  that it reports.
+- Other scripts of ours still send nothing unless `tlib_telemetry` is on.

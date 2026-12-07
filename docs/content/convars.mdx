@@ -58,21 +58,22 @@ resource starts.
 
 | Convar | Command | Type / unit | Default | What it does |
 | --- | --- | --- | --- | --- |
-| `tlib_telemetry` | `set` | boolean — `1`, `true`, `yes`, `on`, `enabled` / `0`, `false`, `no`, `off`, `disabled` | *(unset — off)* | Opt in to **diagnostics events**: errors, warnings, renderer crashes and slow-operation outliers from our own code, with machine context. This convar is the only control. |
+| `tlib_telemetry` | `set` | boolean — `1`, `true`, `yes`, `on`, `enabled` / `0`, `false`, `no`, `off`, `disabled` | *(unset)* | `0` stops every diagnostics request from every script. `1` also turns diagnostics on for the scripts that don't report on their own. Unset leaves each script to its own config. |
 | `tlib_telemetry_key` | `set` | string | *(empty)* | Dev only: points the transport at a local ingest credential. There is nothing for an operator to supply. |
 
-**`tlib_telemetry` is the only way to turn diagnostics on or off.** Unset is **off**, and an
-unreadable value (`maybe`) still counts as a decision, leaving it **off**. A consumer
-resource can store an answer of its own with `SetTelemetryConsent` (see
-[Exports](/docs/tLib/exports)), and this convar, once set, overrides it.
+Off always wins: `set tlib_telemetry 0` beats a script's `Config.Telemetry = true`, and
+`Config.Telemetry = false` beats `set tlib_telemetry 1`. An unreadable value (`maybe`) counts as
+`0`. With it unset, tRadio and tCAD report unless their config says no, and everything else stays
+off unless a resource stored an answer with `SetTelemetryConsent` (see
+[Exports](/docs/tLib/exports)).
 
 `tlib_telemetry_status` in the server console reports what is enabled, what decided it, how
 much is queued, and — when our ingest has refused a batch or could not be reached — why
 sending is paused and how long until it tries again. Those refusals are ours to fix and
 there is nothing to configure for them, so they are not logged above DEBUG.
 
-[Diagnostics](/docs/tLib/telemetry) is the whole account: the five event kinds, what is
-never sent, and the per-install id this convar does not control. Read it before deciding.
+[Diagnostics](/docs/tLib/telemetry) is the whole account: what is sent, what never is, and the
+per-install id this convar does not control.
 
 ## Marketplace
 

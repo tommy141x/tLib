@@ -599,9 +599,10 @@ local c = json.decode(exports['tLib']:GetTelemetryConsent())
 ```
 
 <Callout type="warning">
-**Render a switch only when `locked` is false.** `locked` is true when `tlib_telemetry` is
-set, and then the convar is the answer — a switch offering one is a control that lies. Show
-`convarValue` and the `convar` name instead. `source` is `convar`, `switch` or `default`.
+**Render a switch only when `locked` is false.** `locked` is true when `tlib_telemetry` or a
+script's config has decided, and a switch offering to change it would be a control that lies.
+Show `convarValue` and the `convar` name instead. `source` is `convar`, `config`, `switch` or
+`default`.
 </Callout>
 
 <Callout type="warning">

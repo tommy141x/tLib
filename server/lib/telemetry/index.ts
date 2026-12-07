@@ -8,12 +8,36 @@
  * Design notes: docs/internal/telemetry-wire-contract.md.
  */
 
-import { DIMENSION_CAPS, slug, versionSlug } from "../../../shared/ts/telemetry/payload";
-import { installId } from "../install-id";
-import { resolve, setStoredSwitch, TELEMETRY_CONVAR } from "./consent";
+import {
+  DIMENSION_CAPS,
+  type DiagEvent,
+  slug,
+  versionSlug,
+} from "../../../shared/ts/telemetry/payload";
+import { scrubReport } from "../../../shared/ts/telemetry/scrub";
+import { dataValue, installId, setDataValue } from "../install-id";
+import {
+  anyEnabled,
+  declarationFor,
+  declarations,
+  declare,
+  hardwareAllowed,
+  resolve,
+  setStoredSwitch,
+  TELEMETRY_CONVAR,
+} from "./consent";
 import { fEmit, fExports, fGetCurrentResourceName, fOn } from "./fivem";
+import { consoleErrorEvent, knownPrivateValues, usageEvent } from "./report";
 import { createStore } from "./store";
-import { createTransport } from "./transport";
+import { createTransport, FIRST_SEND_DELAY_MS } from "./transport";
+
+/** The `data.json` keys. The id is deliberately not the marketplace one. */
+const TELEMETRY_ID_KEY = "telemetryId";
+const USAGE_KEY = "telemetryUsageDay";
+
+/** The same fault again within this long is not queued again. */
+const REPEAT_WINDOW_MS = 3_600_000;
+const USAGE_CHECK_MS = 3_600_000;
 
 let installed = false;
 
@@ -50,6 +74,27 @@ export function stampContext(events: unknown, context: unknown): unknown[] {
 }
 
 /**
+ * One client batch, cut down to what its resource is allowed to send. The
+ * product name and version come from the declaration, not from the client.
+ */
+export function admitBatch(events: unknown, context: unknown, known: readonly string[]): unknown[] {
+  const resource = slug(
+    (context as { resource?: unknown } | null)?.resource,
+    DIMENSION_CAPS.resource
+  );
+  if (!resolve(resource).enabled) return [];
+  const own = declarationFor(resource);
+  const c = own
+    ? { ...(context as object), resource: own.product, resourceVersion: own.version }
+    : context;
+  return stampContext(events, c)
+    .map((event) => event as DiagEvent)
+    .filter((e) => e.event !== "tlib.environment_reported" || hardwareAllowed(resource))
+    .filter((e) => e.event !== "tlib.usage_reported")
+    .map((e) => (typeof e.stack === "string" ? { ...e, stack: scrubReport(e.stack, known) } : e));
+}
+
+/**
  * The studio base URL. `shared/sh_api.lua` is the single definition and it is
  * Lua, in tLib's shared VM -- not reachable from this bundle, so
  * `sv_telemetry.lua` pushes the resolved value in rather than this file keeping
@@ -68,8 +113,8 @@ export function installTelemetry(): void {
   const transport = createTransport({
     store,
     baseUrl: () => baseUrl,
-    enabled: () => resolve().enabled,
-    installId: () => installId(),
+    enabled: anyEnabled,
+    installId: () => installId(TELEMETRY_ID_KEY),
     log: (line, level) => fEmit(LOG_EVENT, line, level ?? 2),
   });
   transport.start();
@@ -78,6 +123,28 @@ export function installTelemetry(): void {
   // restart left the previous run's timer alive in the same Node VM.
   fOn("onResourceStop", (resource: unknown) => {
     if (resource === fGetCurrentResourceName()) transport.stop();
+  });
+
+  // Once a day per product, remembered across restarts, so a server that
+  // restarts four times a day is still counted once.
+  const countUsage = () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const sent = { ...(dataValue(USAGE_KEY) as Record<string, string> | undefined) };
+    for (const [resource, own] of declarations()) {
+      if (!resolve(resource).enabled || sent[own.product] === today) continue;
+      sent[own.product] = today;
+      if (setDataValue(USAGE_KEY, sent)) store.accept(0, [usageEvent(own, Date.now())]);
+    }
+  };
+  let usageTimer: ReturnType<typeof setInterval> | null = null;
+  const firstUsage = setTimeout(() => {
+    countUsage();
+    usageTimer = setInterval(countUsage, USAGE_CHECK_MS);
+  }, FIRST_SEND_DELAY_MS - 1000);
+  fOn("onResourceStop", (resource: unknown) => {
+    if (resource !== fGetCurrentResourceName()) return;
+    clearTimeout(firstUsage);
+    if (usageTimer) clearInterval(usageTimer);
   });
 
   // The disconnect sweep. Without it every per-client budget keeps one entry
@@ -100,6 +167,51 @@ export function installTelemetry(): void {
     }
   });
 
+  /** A script's own settings. `sv_telemetry.lua` is the only caller. */
+  fExports("DiagDeclare", (resource: unknown, json: unknown): boolean => {
+    try {
+      const key = slug(resource, DIMENSION_CAPS.resource);
+      const d = JSON.parse(String(json)) as Record<string, unknown>;
+      const product = slug(d.product, DIMENSION_CAPS.resource);
+      if (!key || !product) return false;
+      declare(key, {
+        product,
+        version: versionSlug(d.version),
+        enabled: d.enabled === true,
+        hardware: d.hardware === true,
+        features: Array.isArray(d.features)
+          ? d.features.filter((f): f is string => typeof f === "string").sort()
+          : [],
+      });
+      // Anything already queued for a script now switched off must not go.
+      if (!resolve(key).enabled) store.discard(product);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+
+  const lastRaised = new Map<string, number>();
+  fExports("DiagConsoleError", (resource: unknown, text: unknown): boolean => {
+    try {
+      const key = slug(resource, DIMENSION_CAPS.resource);
+      const own = declarationFor(key);
+      if (!own || !resolve(key).enabled || typeof text !== "string") return false;
+      const now = Date.now();
+      const event = consoleErrorEvent(String(resource), text, own, knownPrivateValues(), now);
+      if (!event) return false;
+      const hash = event.dimensions.stackHash ?? "";
+      for (const [h, seen] of lastRaised) {
+        if (now - seen >= REPEAT_WINDOW_MS) lastRaised.delete(h);
+      }
+      if (lastRaised.has(hash)) return false;
+      lastRaised.set(hash, now);
+      return store.accept(0, [event]).accepted === 1;
+    } catch {
+      return false;
+    }
+  });
+
   /**
    * Accept one batch. `payload` is a JSON string, not a table: a Lua table
    * crossing into Node is converted member by member, and 64 event objects with
@@ -108,7 +220,7 @@ export function installTelemetry(): void {
    */
   fExports("DiagIngest", (src: unknown, payload: unknown): string => {
     try {
-      if (!resolve().enabled) return JSON.stringify({ ok: false, reason: "disabled" });
+      if (!anyEnabled()) return JSON.stringify({ ok: false, reason: "disabled" });
       if (typeof payload !== "string" || payload === "") {
         return JSON.stringify({ ok: false, reason: "empty" });
       }
@@ -131,7 +243,7 @@ export function installTelemetry(): void {
       const source = Number(src);
       const result = store.accept(
         Number.isFinite(source) && source > 0 ? source : 0,
-        stampContext(batch.events, batch.context) as never
+        admitBatch(batch.events, batch.context, knownPrivateValues()) as never
       );
       return JSON.stringify({ ok: true, ...result });
     } catch (e) {
@@ -147,15 +259,24 @@ export function installTelemetry(): void {
    * The consent answer, for the hub.
    *
    *   local c = json.decode(exports.tLib:DiagConsent())
-   *   -- { enabled, source, locked, convarValue, convar }
+   *   -- { enabled, source, locked, convarValue, convar, resources }
    *
    * `locked` is what hides a switch. There is no `provisioned` field.
+   * `resources` has the answer for each script that declared itself; the
+   * top-level fields are the answer for everything else.
    */
-  fExports("DiagConsent", (): string => {
+  fExports("DiagConsent", (resource?: unknown): string => {
     try {
-      const c = resolve();
+      const c = resolve(slug(resource, DIMENSION_CAPS.resource));
+      const resources = Object.fromEntries(
+        [...declarations().keys()].map((key) => [
+          key,
+          { enabled: resolve(key).enabled, hardware: hardwareAllowed(key) },
+        ])
+      );
       return JSON.stringify({
         ...c,
+        resources,
         convar: TELEMETRY_CONVAR,
         queued: store.size(),
         // `tlib_telemetry_status` is where a transport failure is now reported: every

@@ -1,88 +1,108 @@
 ---
 title: "Diagnostics"
-description: "Opt in to send us the faults in our own code — what we see, what we never see, and the one line that turns it on or off."
+description: "What our scripts report back to us, what they never send, and how to turn it off."
 order: 7
 group: "tLib"
 published: true
 ---
 
-Diagnostics is **off** unless you turn it on. Nothing phones home until you do: when one of
-our resources throws on your server, the error sits in your console and we never see it.
+tRadio and tCAD report their own errors to us, and send a small usage count once a day. It is **on**
+until you turn it off. Every other script of ours sends nothing unless you ask for it.
 
-Turned on, it sends us the faults nobody opens a ticket about — the warning that only
-appears on Windows Server 2019, the renderer that dies for one player in fifty, the
-operation that is slow only on your hardware.
-
-## Turning it on
-
-```txt title="server.cfg"
-set tlib_telemetry 1
-```
-
-Above `ensure tLib`, like every tLib convar. Accepted: `1`, `true`, `yes`, `on`, `enabled`
-— and their opposites to turn it off.
-
-To see where it stands, in the server console:
-
-```txt
-tlib_telemetry_status
-```
-
-That reports what is enabled, what decided it, how much is queued, and whether the
-transport has given up for this session.
+Each script says so in your server console when it starts. Nothing is sent for the first five
+minutes, so you can turn it off before anything leaves your server.
 
 ## Turning it off
 
-The same convar, set to `0` — or removed, because unset is off. A value we cannot read
-(`maybe`) is also treated as off rather than guessed at.
+In that script's config (`config/config.lua` for tRadio, `config.lua` for tCAD), then restart it:
 
-<Callout type="info">
-A resource can record an answer of its own through `SetTelemetryConsent`, but
-`tlib_telemetry` wins wherever it is set. One convar decides it for the whole server.
-</Callout>
+```lua
+Config.Telemetry = false
+```
 
-## What we receive
+Updating a script doesn't add the line to a config you already have. A missing line counts as on, so
+add it if you want it off.
 
-Faults in **our** code and how it performs on real machines. Five kinds of event, and
-nothing else:
+To turn it off for every script at once, in `server.cfg` above `ensure tLib`:
 
-| Event | What it carries |
+```txt title="server.cfg"
+set tlib_telemetry 0
+```
+
+With it off, no diagnostics request is made. `tlib_telemetry_status` in the server console shows what
+is on and why.
+
+## What is sent
+
+| Report | What is in it |
 | --- | --- |
-| `tlib.error_reported` | the resource and version, which VM the fault was in, an error kind and name, a file-and-line location, a hash of the normalised stack and the scrubbed stack itself — stored once per hash per day, so a loop does not become a thousand reports |
-| `tlib.warning_reported` | the same context, plus a warning kind and code. **Not the message text** |
-| `tlib.crash_reported` | a crash kind and how long the session survived. Sent on the *next* start, because a renderer that has died cannot send anything |
-| `tlib.slow_operation` | which operation, how long it took, and the budget it crossed. **Outliers only** — never a row per call |
-| `tlib.environment_reported` | once per boot: OS, a RAM bucket, GPU vendor and model, CPU thread count |
+| Error | script name and version, server or radio screen, file and line, and the error text with its traceback |
+| Warning | a short code such as `config.bytes.ceiling`. No message text |
+| Crash | the kind of crash and how long the screen had been open |
+| Slow operation | which operation, how long it took and the limit it passed |
+| Usage, once a day | script name and version, framework (ESX, QBCore, Qbox or none), which features are switched on, and the player count as a range such as `33-64` |
 
-## What we never receive
+A random ID made on your server goes with each report, so we can tell one server with a hundred errors
+from a hundred servers with one. It comes from nothing on your machine, and it is not the ID the
+marketplace uses, so reports can't be matched to your purchases or downloads. Delete `telemetryId`
+from tLib's `data.json` to get a new one.
 
-- **No IP address.** Not yours, not a player's.
-- **No `sv_licenseKey`.**
-- **No server name and no server endpoint.** We cannot tell which server a report came from,
-  only that it came from one install.
-- **No player names, and no player identifiers** — no licence, Steam, Discord or FiveM id.
-- **No player count.**
+## What is never sent
 
-Before anything leaves your machine: home-directory paths lose the account name, anything
-credential-shaped is blanked, and anything matching a FiveM player identifier (`steam:`,
-`license:`, `discord:`, a bare Steam id or snowflake, an IP address) is stripped out.
+- player names, identifiers or IP addresses
+- chat, radio audio, call text or records
+- your licence key, server name or any convar value
+- anything from other resources, or from the config and hook files you edit
 
-The RAM bucket is coarse: it caps at 8 GB, so it reports "under 8 GB" or "cannot tell" and
-nothing in between.
+Before an error leaves your server, tLib removes player identifiers, the names of players online,
+your server's name, web and IP addresses, email addresses, passwords and tokens, folder paths and
+anything in quotes that isn't a name from our code.
 
-**`<resource>_diag` output is never sent.** Those commands stay in your console.
+Our endpoint sees your server's IP address, as any web server does. We don't store it with reports.
+Our host keeps request logs for at most 7 days.
+
+## Player hardware, off unless you ask
+
+```lua
+Config.TelemetryHardware = true
+```
+
+Adds each player's operating system, graphics card model, CPU thread count and whether they have
+under 8 GB of RAM, once per session. It helps when something only breaks on certain machines. It reads
+from your players' computers, so tell them if you turn it on.
+
+## Where it goes
+
+To `timmygstudios.com`, run by TIMMYG Studios on Cloudflare, with error tracking and counts on our own
+server in the United States. Reports are kept for up to 90 days; our error tracker keeps the most
+recent ones until newer ones replace them. We use them to find and fix faults, on the basis of our
+legitimate interest in shipping scripts that work. To object, turn it off. To ask what we hold or have
+it deleted, see our [privacy policy](/legal#privacy) and send us your `telemetryId`.
+
+If your players are in the EU or UK, your server's own privacy notice should mention that our scripts
+send error reports.
+
+## Scripts that don't report on their own
+
+tLS, tRadar, tUnit, tDetector and tAFK send nothing unless you set `set tlib_telemetry 1`. With it on
+they send the same reports, including player hardware.
 
 <Callout type="warning">
-**What this convar does not control**
+**What these switches don't control**
 
-Marketplace browse, installs and previews, community configs and the startup version check
-all run whatever you decide here, and each carries a random per-install id (`x-install-id`)
-so a single server can be rate-limited or blocked on its own.
+Marketplace browse, installs and previews, community configs and the startup version check all run
+whatever you decide here, and each carries a random per-install id (`x-install-id`) so a single server
+can be rate-limited or blocked on its own.
 
-That id is generated on your own server from no input. It lives in tLib's `data.json`; deleting it mints a new one,
-which is not an opt-out — the requests themselves are what the marketplace is made of.
+That id is generated on your own server from no input. It lives in tLib's `data.json`; deleting it
+mints a new one, which is not an opt-out, because the requests themselves are what the marketplace is
+made of.
 
-Marketplace and community-config requests also carry an `X-FiveM-Server` id: a hash of your server's licence key, or of its hostname and project name if no key is set. The key itself never leaves your server. Without a licence key, anyone who knows your hostname and project name can work out the same id. Unlike the install id it doesn't change when `data.json` is deleted, so resetting tLib doesn't reset a rate limit.
+Marketplace and community-config requests also carry an `X-FiveM-Server` id: a hash of your server's
+licence key, or of its hostname and project name if no key is set. The key itself never leaves your
+server. Without a licence key, anyone who knows your hostname and project name can work out the same
+id. Unlike the install id it doesn't change when `data.json` is deleted, so resetting tLib doesn't
+reset a rate limit.
 
 - When an admin with `tlib.admin` browses or likes configs, the request carries their Rockstar licence id, so each person counts once.
 - Publishing a config from tLS sends your server's project name, the publisher's player name and their Discord, Rockstar licence (`license` and `license2`), FiveM and Steam ids (whichever they have) to timmygstudios.com, so the listing has a name and moderators can act on abuse.
@@ -91,15 +111,8 @@ Marketplace and community-config requests also carry an `X-FiveM-Server` id: a h
 - tLib asks api.ipify.org for your server's public IP to build the address it gives players for its web and realtime listeners. Nothing from that lookup is sent to us; set `tlib_http_public_url` and `tlib_realtime_public_url` to skip it.
 </Callout>
 
-## Why you might say yes
-
-No fix is promised in exchange, and no feature is gated behind it. What changes is what we
-can see: a stack that appears on forty installs and in no ticket. Leave it off if that is
-not a trade you want.
-
 ## Where to go next
 
-- [Convars](/docs/tLib/convars) — the full reference, including `tlib_telemetry_key`, which
-  is a development setting with nothing for an operator to supply.
-- [Exports](/docs/tLib/exports) — `SetTelemetryConsent`, for a resource that wants to ask
-  its own operator instead.
+- [Convars](/docs/tLib/convars): the full reference, including `tlib_telemetry_key`, which is a
+  development setting with nothing for an operator to supply.
+- [Exports](/docs/tLib/exports): `SetTelemetryConsent`.

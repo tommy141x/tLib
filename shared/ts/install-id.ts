@@ -1,7 +1,7 @@
 /**
  * The per-install random id. Travels as `x-install-id` on every tWeb-bound
- * request, not just diagnostics; the operator-facing statement of what that
- * means is in `docs/content/convars.mdx`.
+ * request; the operator-facing statement of what that means is in
+ * `docs/content/convars.mdx`. Diagnostics sends a second one, `telemetryId`.
  *
  * It is derived from nothing — no licence key, no endpoint, no fingerprint —
  * which is a stronger claim than "anonymised" and the reason it is not a hash:

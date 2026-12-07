@@ -97,6 +97,7 @@ describe("the event names exist twice more — in Lua and in TypeScript", () => 
     ["Telemetry.EVENT_CRASH", "tlib.crash_reported"],
     ["Telemetry.EVENT_SLOW", "tlib.slow_operation"],
     ["Telemetry.EVENT_ENVIRONMENT", "tlib.environment_reported"],
+    ["Telemetry.EVENT_USAGE", "tlib.usage_reported"],
   ];
 
   for (const [name, expected] of luaNames) {

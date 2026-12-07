@@ -45,7 +45,7 @@ import {
 import { fGetCurrentResourceName, fGetResourcePath } from "./telemetry/fivem";
 
 /** Memoised after the first successful resolve. `""` is never cached. */
-let cached: string | null = null;
+const cached = new Map<string, string>();
 
 function dataFile(): string | null {
   try {
@@ -80,8 +80,34 @@ function readDocument(target: string): { doc: Record<string, unknown>; parseable
   }
 }
 
+/** One value from tLib's `data.json`, or `undefined`. */
+export function dataValue(key: string): unknown {
+  const target = dataFile();
+  return target ? readDocument(target).doc[key] : undefined;
+}
+
+/** Set one value, keeping the rest. `false` when the file cannot be safely written. */
+export function setDataValue(key: string, value: unknown): boolean {
+  const target = dataFile();
+  if (!target) return false;
+  const { doc, parseable } = readDocument(target);
+  // No write over a document that did not parse. The id is worth less than
+  // somebody's configuration, and a file a text editor broke is still fixable
+  // by hand until something overwrites it.
+  if (!parseable) return false;
+  try {
+    doc[key] = value;
+    fs.writeFileSync(target, `${JSON.stringify(doc, null, 2)}\n`, "utf8");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The id, minting and persisting one on the first call that finds none.
+ * Diagnostics asks for its own key, so a report cannot be matched to the
+ * marketplace requests that carry the other one.
  *
  * Answers `""` rather than a fabricated id when the document cannot be read or
  * written — and the direction matters. A fresh random id per boot would look
@@ -90,40 +116,23 @@ function readDocument(target: string): { doc: Record<string, unknown>; parseable
  * making one — would be silently wrong. An absent header is a state tWeb
  * handles.
  */
-export function installId(): string {
-  if (cached) return cached;
+export function installId(key: string = INSTALL_ID_KEY): string {
+  const memo = cached.get(key);
+  if (memo) return memo;
 
-  const target = dataFile();
-  if (!target) return "";
-
-  const { doc, parseable } = readDocument(target);
-
-  const existing = doc[INSTALL_ID_KEY];
+  const existing = dataValue(key);
   if (isInstallId(existing)) {
-    cached = existing;
+    cached.set(key, existing);
     return existing;
   }
 
-  // No write over a document that did not parse. The id is worth less than
-  // somebody's configuration, and a file a text editor broke is still fixable
-  // by hand until something overwrites it.
-  if (!parseable) return "";
-
   const minted = mintInstallId();
-  try {
-    doc[INSTALL_ID_KEY] = minted;
-    fs.writeFileSync(target, `${JSON.stringify(doc, null, 2)}\n`, "utf8");
-  } catch {
-    // NOT cached, and not returned. A read-only disk would otherwise hand out
-    // one id for this session and a different one next boot, which is the
-    // per-restart randomness this whole function exists to avoid.
-    return "";
-  }
-  cached = minted;
+  if (!setDataValue(key, minted)) return "";
+  cached.set(key, minted);
   return minted;
 }
 
 /** Tests only. */
 export function resetInstallIdCache(): void {
-  cached = null;
+  cached.clear();
 }
