@@ -387,7 +387,9 @@ function Telemetry.configure(opts)
     declaration = {
         product = opts.product,
         name = opts.name or opts.product,
-        enabled = opts.enabled ~= false,
+        -- Anything but true or a missing key is off, so a typo such as
+        -- Config.Telemetry = 'false' cannot leave it on.
+        enabled = opts.enabled == nil or opts.enabled == true,
         missing = opts.enabled == nil,
         hardware = opts.hardware == true,
         features = features,
