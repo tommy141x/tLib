@@ -143,10 +143,28 @@ local function isFrame(message)
     return plain:match('^%s*>') ~= nil or plain:match('^%s*at ') ~= nil
 end
 
+local function report(resource, text)
+    pcall(function() exports['tLib']:DiagConsoleError(resource, text:sub(1, 8000)) end)
+end
+
+-- The Enhanced server: one channel, "[resource] [time] [level] text" with the
+-- whole traceback in the same message. A JavaScript error thrown from a timer
+-- arrives as resource "js" and cannot be pinned on a script.
+local function enhanced(message)
+    local plain = message:gsub('\27%[[%d;]*m', '')
+    local resource, level, body = plain:match('^%[([^%]]+)%] %[[%d:]+%] %[(%a+)%] (.*)$')
+    if not resource or not declared[resource] then return end
+    if level ~= 'critical' and not body:find('^Script Error') then return end
+    SetTimeout(0, function() report(resource, body) end)
+end
+
 if type(RegisterConsoleListener) == 'function' then
     RegisterConsoleListener(function(channel, message)
+        if type(message) ~= 'string' then return end
+        if channel == 'async_logger' then return enhanced(message) end
+        -- The legacy server: one channel per resource, frames possibly after it.
         local resource = type(channel) == 'string' and channel:match('^script:(.+)$')
-        if not resource or not declared[resource] or type(message) ~= 'string' then return end
+        if not resource or not declared[resource] then return end
         if raising[resource] then
             if isFrame(message) and #raising[resource] < 40 then
                 raising[resource][#raising[resource] + 1] = message
@@ -156,9 +174,9 @@ if type(RegisterConsoleListener) == 'function' then
         if not message:find('SCRIPT ERROR', 1, true) then return end
         raising[resource] = { message }
         SetTimeout(0, function()
-            local text = table.concat(raising[resource]):sub(1, 8000)
+            local text = table.concat(raising[resource])
             raising[resource] = nil
-            pcall(function() exports['tLib']:DiagConsoleError(resource, text) end)
+            report(resource, text)
         end)
     end)
 end
@@ -220,6 +238,11 @@ RegisterCommand('tlib_telemetry_status', function(src)
             decoded.locked and (' (convar "' .. tostring(decoded.convarValue) .. '" — the stored switch is ignored)') or ''
         ),
     }
+    -- The two lines above are the answer for scripts without a switch of their own.
+    for name, own in pairs(type(decoded.resources) == 'table' and decoded.resources or {}) do
+        lines[#lines + 1] = ('%s: %s%s'):format(name, own.enabled and 'on' or 'off',
+            own.hardware and ', with player hardware' or '')
+    end
     if type(decoded.queued) == 'table' then
         lines[#lines + 1] = ('queued: %s events'):format(tostring(decoded.queued.events))
     end

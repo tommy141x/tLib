@@ -53,10 +53,12 @@ export function knownPrivateValues(): string[] {
 function ownerEditable(resource: string, file: string): boolean {
   const count = fGetNumResourceMetadata(resource, "escrow_ignore");
   for (let i = 0; i < count; i += 1) {
-    const entry = fGetResourceMetadata(resource, "escrow_ignore", i);
+    // The Enhanced server prints paths in lower case.
+    const entry = fGetResourceMetadata(resource, "escrow_ignore", i).toLowerCase();
     if (!entry) continue;
     const star = entry.indexOf("*");
-    if (star === -1 ? file === entry : file.startsWith(entry.slice(0, star))) return true;
+    const path = file.toLowerCase();
+    if (star === -1 ? path === entry : path.startsWith(entry.slice(0, star))) return true;
   }
   return false;
 }
@@ -75,15 +77,18 @@ export function consoleErrorEvent(
 ): DiagEvent | null {
   // biome-ignore lint/suspicious/noControlCharactersInRegex: ANSI colour codes in console output.
   const plain = text.replace(/\^[0-9]|\u001b\[[0-9;]*m/g, "");
-  const own = new RegExp(
-    `@${resource.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/([\\w./-]+)(?::(\\d+))?`
-  );
+  const folder = resource.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const own = new RegExp(`@${folder}/([\\w./-]+)(?::(\\d+))?`, "i");
   const top = own.exec(plain);
   if (top?.[1] && ownerEditable(resource, top[1])) return null;
 
-  const anonymised = plain.replace(/@([^/\s()]+)\//g, (_all, name: string) =>
-    name === resource ? `@${declaration.product}/` : "@other/"
-  );
+  // Frames read `@folder/file` on one server build and `(folder/file` on the other,
+  // and a renamed folder often carries the community's name.
+  const anonymised = plain
+    .replace(new RegExp(`(?<![\\w-])${folder}(?![\\w-])`, "gi"), declaration.product)
+    .replace(/([@(])([^/\s()@:]+)\//g, (_all, lead: string, name: string) =>
+      name === declaration.product ? `${lead}${name}/` : `${lead}other/`
+    );
   const stack = scrubReport(anonymised, known).trim().slice(0, MAX_STACK_CHARS_SENT);
   if (!stack) return null;
 

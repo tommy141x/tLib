@@ -6,10 +6,12 @@
  * Design notes: docs/internal/telemetry-wire-contract.md.
  */
 
+import { type ClientRequest, request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
 import { INSTALL_ID_HEADER } from "../../../shared/ts/install-id";
 import { ANALYTICS_PATH, type AnalyticsBatchBody } from "../../../shared/ts/telemetry/payload";
 import { TELEMETRY_KEY_CONVAR } from "./consent";
-import { fGetConvar, fPerformHttpRequest } from "./fivem";
+import { fGetConvar } from "./fivem";
 import type { QueuedEvent, Store } from "./store";
 
 /** Three in a row before the breaker opens. */
@@ -126,32 +128,40 @@ export type PostFn = (
   done: (status: number, body: string, headers: Record<string, string>) => void
 ) => void;
 
-/** `PerformHttpRequest`, wrapped so a suite can substitute it. */
+/**
+ * `node:http`, not `PerformHttpRequest`: that is a Lua helper and server JavaScript has no
+ * such global, so every batch failed unsent (measured on both server builds, 2026-12-07).
+ * Not `fetch` either: the legacy build runs Node 16 without a `node_version` line.
+ */
 export const performPost: PostFn = (url, body, headers, done) => {
   let settled = false;
-  const finish = (status: number, text: string, h: Record<string, string>) => {
+  const finish = (status: number, h: Record<string, string>) => {
     if (settled) return;
     settled = true;
-    done(status, text, h);
-  };
-  // A timeout is mandatory and `PerformHttpRequest` has none: a callback that
-  // never fires would leave `inFlight` true for the life of the server, with the
-  // queue still filling and nothing saying why.
-  const timer = setTimeout(() => finish(0, "timeout", {}), REQUEST_TIMEOUT_MS);
-  try {
-    fPerformHttpRequest(
-      url,
-      (status, text, responseHeaders) => {
-        clearTimeout(timer);
-        finish(status, text, responseHeaders ?? {});
-      },
-      "POST",
-      body,
-      headers
-    );
-  } catch (e) {
     clearTimeout(timer);
-    finish(0, e instanceof Error ? e.message : String(e), {});
+    // Back onto a FiveM timer: natives are not callable from a libuv callback.
+    setTimeout(() => done(status, "", h), 0);
+  };
+  const timer = setTimeout(() => {
+    finish(0, {});
+    request?.destroy();
+  }, REQUEST_TIMEOUT_MS);
+  let request: ClientRequest | undefined;
+  try {
+    const send = url.startsWith("https:") ? httpsRequest : httpRequest;
+    request = send(
+      url,
+      { method: "POST", headers: { ...headers, "Content-Length": Buffer.byteLength(body) } },
+      (response) => {
+        // Send-only: the body is thrown away, never read.
+        response.resume();
+        finish(response.statusCode ?? 0, response.headers as Record<string, string>);
+      }
+    );
+    request.on("error", () => finish(0, {}));
+    request.end(body);
+  } catch {
+    finish(0, {});
   }
 };
 
@@ -372,10 +382,10 @@ export function createTransport(opts: TransportOptions): Transport {
           park(b, refused);
           return;
         }
-        // Status 0 is performPost's own 15s timeout or a thrown
-        // PerformHttpRequest: nothing answered, so this says something about the
-        // network between this server and the ingest, not about the ingest's
-        // verdict — which is why it needs a count of its own to give up on.
+        // Status 0 is performPost's own 15s timeout or a connection error:
+        // nothing answered, so this says something about the network between
+        // this server and the ingest, not about the ingest's verdict — which is
+        // why it needs a count of its own to give up on.
         b.consecutiveUnreachable = status <= 0 ? b.consecutiveUnreachable + 1 : 0;
         if (b.consecutiveUnreachable >= UNREACHABLE_FAILURES_BEFORE_STOP) {
           park(

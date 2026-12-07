@@ -20,9 +20,9 @@
  *      the session evicting newer events to hold events nothing will accept.
  *
  * AND NOTHING HERE MAY BLOCK. Every assertion below drives the real
- * callback-based shape rather than an `await`ed one, because that is the shape
- * `PerformHttpRequest` has and the reason this module cannot be written with
- * `fetch`.
+ * callback-based shape rather than an `await`ed one. The sender itself is run
+ * against a real socket at the end: a stubbed one is how a POST that could never
+ * leave a server stayed green.
  */
 
 import { describe, expect, test } from "bun:test";
@@ -34,6 +34,7 @@ import {
   FAILURES_BEFORE_OPEN,
   PARK_BASE_MS,
   type PostFn,
+  performPost,
   TLIB_ANALYTICS_KEY,
   UNREACHABLE_FAILURES_BEFORE_STOP,
 } from "../../server/lib/telemetry/transport";
@@ -285,9 +286,8 @@ describe("the breaker", () => {
   });
 
   test("a timeout — status 0 — is a failure like any other", () => {
-    // `PerformHttpRequest` has NO timeout, so the wrapper supplies one. A
-    // callback that never fires would otherwise leave `inFlight` true for the
-    // life of the server and the transport silently dead.
+    // The wrapper supplies a timeout: a callback that never fires would leave
+    // `inFlight` true for the life of the server and the transport silently dead.
     const h = harness();
     h.store.accept(0, [event(1)]);
     h.transport.flush();
@@ -457,4 +457,31 @@ test("backoff distinguishes no response from an HTTP refusal", () => {
     );
     expect(h.logs.at(-1)).not.toContain("unreachable");
   }
+});
+
+describe("the real sender", () => {
+  const send = (url: string) =>
+    new Promise<number>((resolve) => performPost(url, "{}", { Authorization: "Bearer k" }, resolve));
+
+  test("posts over a socket and answers with the status", async () => {
+    const seen: string[] = [];
+    const server = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        seen.push(req.method, req.headers.get("authorization") ?? "", await req.text());
+        return new Response(null, { status: 202 });
+      },
+    });
+    try {
+      expect(await send(server.url.href)).toBe(202);
+      expect(seen).toEqual(["POST", "Bearer k", "{}"]);
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("nothing listening is status 0, not a throw", async () => {
+    expect(await send("http://127.0.0.1:1/")).toBe(0);
+    expect(await send("not a url")).toBe(0);
+  });
 });

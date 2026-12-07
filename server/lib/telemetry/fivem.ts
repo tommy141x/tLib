@@ -17,14 +17,6 @@ type EmitFn = (event: string, ...args: unknown[]) => void;
 type GetConvarFn = (name: string, defaultValue: string) => string;
 type GetCurrentResourceNameFn = () => string;
 type GetResourcePathFn = (resourceName: string) => string | null;
-type PerformHttpRequestFn = (
-  url: string,
-  callback: (statusCode: number, body: string, headers: Record<string, string>) => void,
-  method: string,
-  data: string,
-  headers: Record<string, string>
-) => void;
-
 interface Host {
   exports?: ExportsFn;
   on?: OnFn;
@@ -32,7 +24,6 @@ interface Host {
   GetConvar?: GetConvarFn;
   GetCurrentResourceName?: GetCurrentResourceNameFn;
   GetResourcePath?: GetResourcePathFn;
-  PerformHttpRequest?: PerformHttpRequestFn;
   GetNumPlayerIndices?: () => number;
   GetPlayerFromIndex?: (index: number) => string;
   GetPlayerName?: (player: string) => string | null;
@@ -80,19 +71,3 @@ export const fGetNumResourceMetadata = (resource: string, key: string): number =
   host().GetNumResourceMetadata?.(resource, key) ?? 0;
 export const fGetResourceMetadata = (resource: string, key: string, index: number): string =>
   host().GetResourceMetadata?.(resource, key, index) ?? "";
-
-/** `undefined` when the host has no HTTP client, which `performPost` treats as a failure. */
-export const fPerformHttpRequest = (
-  url: string,
-  callback: (statusCode: number, body: string, headers: Record<string, string>) => void,
-  method: string,
-  data: string,
-  headers: Record<string, string>
-): void => {
-  const fn = host().PerformHttpRequest;
-  if (!fn) {
-    callback(0, "PerformHttpRequest is not available in this runtime", {});
-    return;
-  }
-  fn(url, callback, method, data, headers);
-};

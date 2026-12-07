@@ -167,6 +167,17 @@ describe("a script error off the console", () => {
     expect(event?.stack).not.toContain("^");
   });
 
+  // As the Enhanced server prints it: lower-cased folder, frames without `@`.
+  test("hides a renamed folder however the server spells it", () => {
+    const text =
+      "@smiths_radio/server/sv_radio.lua:8: Smiths_Radio failed\n> [global chunk] (smiths_radio/server/sv_radio.lua:8)\n> x (es_extended/server/main.lua:3)";
+    const event = consoleErrorEvent("Smiths_Radio", text, radio(), [], 5);
+    expect(event?.dimensions.location).toBe("server.sv_radio.lua:8");
+    expect(event?.stack?.toLowerCase()).not.toContain("smiths");
+    expect(event?.stack).toContain("(tradio/server/sv_radio.lua:8)");
+    expect(event?.stack).toContain("(other/server/main.lua:3)");
+  });
+
   test("is not ours when it was raised in a file the owner edits", () => {
     expect(consoleErrorEvent("adrp-radio", block("config/config.lua"), radio(), [], 5)).toBeNull();
     expect(consoleErrorEvent("adrp-radio", block("layouts/a/b.lua"), radio(), [], 5)).toBeNull();
