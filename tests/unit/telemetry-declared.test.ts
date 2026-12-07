@@ -45,7 +45,7 @@ afterAll(() => {
 
 const radio = (over: Partial<Declaration> = {}): Declaration => ({
   product: "tradio",
-  version: "7.4",
+  version: "7.3",
   enabled: true,
   hardware: false,
   features: ["p25", "911"],
@@ -109,7 +109,7 @@ describe("a client batch", () => {
     }>;
     expect(out.map((e) => e.event)).toEqual(["tlib.error_reported"]);
     expect(out[0]?.dimensions.resource).toBe("tradio");
-    expect(out[0]?.dimensions.resourceVersion).toBe("7.4");
+    expect(out[0]?.dimensions.resourceVersion).toBe("7.3");
     expect(out[0]?.stack).not.toContain("Alpha");
   });
 
@@ -177,7 +177,7 @@ describe("the usage count", () => {
   test("holds a version, a framework, a bucket and toggle names", () => {
     expect(usageEvent(radio(), 5).dimensions).toEqual({
       resource: "tradio",
-      resourceVersion: "7.4",
+      resourceVersion: "7.3",
       surface: "server",
       framework: "qbcore",
       playerBucket: "33-64",
