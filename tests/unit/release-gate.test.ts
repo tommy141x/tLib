@@ -44,11 +44,12 @@ function repo(version = "1.1") {
   return { root, git, run };
 }
 
-const gate = (r: ReturnType<typeof repo>, version: string, dev = false) =>
+const gate = (r: ReturnType<typeof repo>, version: string, dev = false, inPlace = false) =>
   assertReleasable({
     root: r.root,
     version,
     dev,
+    inPlace,
     versionTargets: [{ kind: "json", file: "package.json" }],
     git: r.git,
   });
@@ -93,6 +94,51 @@ describe("release gate", () => {
       r.run("add", "-A");
       r.run("commit", "-q", "-m", "fix");
       await expect(gate(r, "1.1")).rejects.toThrow(`already released as tag ${tag}`);
+    }
+  });
+
+  const fixAfterTag = (tag: string) => {
+    const r = repo();
+    r.run("tag", "-a", tag, "-m", "tLib 1.1 build old");
+    writeFileSync(join(r.root, "a.lua"), "two\n");
+    r.run("add", "-A");
+    r.run("commit", "-q", "-m", "fix");
+    return r;
+  };
+
+  test("without the flag the refusal says how to ship in place", async () => {
+    await expect(gate(fixAfterTag("v1.1"), "1.1")).rejects.toThrow("ship in place with --in-place");
+  });
+
+  test("in place moves the tag that holds the version, with the new build id", async () => {
+    for (const tag of ["v1.1", "v1.1.0"]) {
+      const r = fixAfterTag(tag);
+      expect(await gate(r, "1.1", false, true)).toMatchObject({ needsTag: true });
+      expect(tagRelease(r.git, "tLib", "1.1", "newbuild", true)).toBe(tag);
+      expect(r.run("rev-parse", `${tag}^{commit}`)).toBe(r.run("rev-parse", "HEAD"));
+      expect(r.run("cat-file", "-t", `refs/tags/${tag}`)).toBe("tag");
+      expect(r.run("tag", "-n1", "-l", tag)).toContain("build newbuild");
+      expect(r.run("tag", "-l").split("\n")).toEqual([tag]);
+      expect((await gate(r, "1.1")).needsTag).toBe(false);
+    }
+  });
+
+  test("in place still refuses a dirty tree and a bad version", async () => {
+    const r = fixAfterTag("v1.1");
+    await expect(gate(r, "1.1.0", false, true)).rejects.toThrow("is not X.Y or X.Y.Z");
+    writeFileSync(join(r.root, "a.lua"), "three\n");
+    await expect(gate(r, "1.1", false, true)).rejects.toThrow("uncommitted changes");
+  });
+
+  test("the command line flag reaches both calls without a caller passing it", async () => {
+    const r = fixAfterTag("v1.1");
+    process.argv.push("--in-place");
+    try {
+      const input = { root: r.root, version: "1.1", dev: false, git: r.git };
+      expect(await assertReleasable(input)).toMatchObject({ needsTag: true });
+      expect(tagRelease(r.git, "tLib", "1.1", "x")).toBe("v1.1");
+    } finally {
+      process.argv.splice(process.argv.indexOf("--in-place"), 1);
     }
   });
 

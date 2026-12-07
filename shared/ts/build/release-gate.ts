@@ -12,6 +12,14 @@
  *   odd version shape refused: see `assertVersionShape`
  *
  * `dev` skips all three, for building to look at rather than to ship.
+ *
+ * `--in-place` is how a fix ships under the version customers already have (Tommy's default):
+ * the tag rule is the one it lifts, and the tag moves to this commit once the zip exists.
+ * The `tlib_build` and `tlib_commit` stamps are then what tells the builds apart. A moved tag
+ * is pushed with `git push --force <remote> refs/tags/vX.Y`, that tag only, to our Gitea.
+ *
+ * Both functions read the flag from the command line themselves, so every product's
+ * `bun run prod --in-place` works without its prod.ts handling it.
  */
 
 import { readBackVersions, throwIfMissed, toSemver, type VersionTarget } from "./version.ts";
@@ -56,6 +64,8 @@ export function assertVersionShape(version: string): void {
   }
 }
 
+const askedInPlace = () => process.argv.includes("--in-place");
+
 /** Tags that could name `version`: the manifest spelling and its padded semver. */
 function tagNames(version: string): string[] {
   return [...new Set([`v${version}`, `v${toSemver(version)}`])];
@@ -67,8 +77,9 @@ export async function assertReleasable(opts: {
   dev: boolean;
   versionTargets?: VersionTarget[];
   git: Git;
+  inPlace?: boolean;
 }): Promise<ReleaseState> {
-  const { root, version, dev, git } = opts;
+  const { root, version, dev, git, inPlace = askedInPlace() } = opts;
 
   const head = git(["rev-parse", "--short=7", "HEAD"]);
   const dirty = git(["status", "--porcelain", "--untracked-files=all"]);
@@ -105,22 +116,35 @@ export async function assertReleasable(opts: {
   for (const tag of tagNames(version)) {
     const tagged = git(["rev-parse", "--verify", "--quiet", `refs/tags/${tag}^{tree}`]);
     if (!tagged.ok) continue;
-    if (tagged.out !== tree) {
+    if (tagged.out === tree) return { version, commit, dev, needsTag: false };
+    if (!inPlace) {
       throw new Error(
         `Version ${version} is already released as tag ${tag}, on different files than this ` +
-          `tree holds. A build somebody may be running needs a version of its own: raise ` +
-          `'version' in fxmanifest.lua (and package.json), commit, and run again.`
+          `tree holds: ship in place with --in-place (Tommy's default), or bump only if Tommy ` +
+          `asked for a release.`
       );
     }
-    return { version, commit, dev, needsTag: false };
+    return { version, commit, dev, needsTag: true };
   }
   return { version, commit, dev, needsTag: true };
 }
 
 /** Records the version as taken. Annotated so the build id travels with the tag. */
-export function tagRelease(git: Git, name: string, version: string, buildId: string): string {
-  const tag = `v${version}`;
-  const made = git(["tag", "-a", tag, "-m", `${name} ${version} build ${buildId}`]);
+export function tagRelease(
+  git: Git,
+  name: string,
+  version: string,
+  buildId: string,
+  inPlace = askedInPlace()
+): string {
+  // In place, move the tag that already names this version, however it is spelled: leaving
+  // `v1.1.0` behind while creating `v1.1` would refuse the next build.
+  const held = inPlace
+    ? tagNames(version).find((t) => git(["rev-parse", "--verify", "--quiet", `refs/tags/${t}`]).ok)
+    : undefined;
+  const tag = held ?? `v${version}`;
+  const flags = inPlace ? "-fa" : "-a";
+  const made = git(["tag", flags, tag, "-m", `${name} ${version} build ${buildId}`]);
   if (!made.ok) {
     throw new Error(
       `The zip is built but tag ${tag} could not be created (${made.out || "git failed"}). ` +
