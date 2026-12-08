@@ -181,7 +181,7 @@ describe("validation at the door", () => {
 
   test("an empty dimension value is accepted — it is omitted, not illegal", () => {
     const store = createStore(clock().now);
-    expect(store.accept(0, [{ ...event(1), dimensions: { gpuModel: "" } }]).accepted).toBe(1);
+    expect(store.accept(0, [{ ...event(1), dimensions: { location: "" } }]).accepted).toBe(1);
   });
 
   test("a malformed event is skipped rather than throwing", () => {

@@ -32,8 +32,6 @@ export interface Declaration {
   version: string;
   /** `Config.Telemetry`. */
   enabled: boolean;
-  /** `Config.TelemetryHardware`: the player's OS, RAM bucket, GPU and CPU. */
-  hardware: boolean;
   /** Names of the feature toggles that are on. */
   features: string[];
 }
@@ -190,15 +188,6 @@ export function resolve(resource = ""): Consent {
 export function anyEnabled(): boolean {
   if (resolve().enabled) return true;
   return [...declared.keys()].some((resource) => resolve(resource).enabled);
-}
-
-/**
- * Whether a resource may report the player's hardware. A declared script has to
- * say so; an undeclared one is only ever on because the owner opted in.
- */
-export function hardwareAllowed(resource: string): boolean {
-  if (!resolve(resource).enabled) return false;
-  return declared.get(resource)?.hardware ?? true;
 }
 
 /**

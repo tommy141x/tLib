@@ -35,8 +35,6 @@ export {
 } from "./collect";
 export type { ErrorContext, ErrorReport } from "./error-report";
 export { describeError, formatErrorReport, MAX_STACK_CHARS } from "./error-report";
-export type { HardwareSnapshot } from "./hardware";
-export { environmentRow, readHardware, rendererString } from "./hardware";
 export type {
   AnalyticsBatchBody,
   DiagContext,
@@ -44,10 +42,7 @@ export type {
   DiagErrorKind,
   DiagEvent,
   DiagEventName,
-  DiagGpuVendor,
-  DiagOs,
   DiagOutlierKind,
-  DiagRamBucket,
   DiagSurface,
   DiagWarningKind,
 } from "./payload";
@@ -65,28 +60,21 @@ export {
   DIAG_CRASH_KINDS,
   DIAG_ERROR_KINDS,
   DIAG_EVENTS,
-  DIAG_GPU_VENDORS,
-  DIAG_OS,
   DIAG_OUTLIER_KINDS,
   DIAG_PRODUCT,
-  DIAG_RAM_BUCKETS,
   DIAG_SURFACES,
   DIAG_WARNING_KINDS,
   DIMENSION_CAPS,
   DIMENSION_ID_PATTERN,
   FINGERPRINT_FRAMES,
   fnv1a,
-  gpuModelFor,
-  gpuVendorFor,
   MAX_EVENTS_PER_BATCH,
   MAX_EVENTS_PER_CLIENT_PER_MINUTE,
   MAX_QUEUED_EVENTS,
   MAX_STACK_CHARS_SENT,
   MEASURE_RANGES,
   normaliseStack,
-  osFor,
   pathSlug,
-  ramBucketFor,
   slug,
   stackHash,
   unsafeDimensions,

@@ -9,6 +9,7 @@
  */
 
 import {
+  DIAG_EVENTS,
   DIMENSION_CAPS,
   type DiagEvent,
   slug,
@@ -21,7 +22,6 @@ import {
   declarationFor,
   declarations,
   declare,
-  hardwareAllowed,
   resolve,
   setStoredSwitch,
   TELEMETRY_CONVAR,
@@ -87,11 +87,14 @@ export function admitBatch(events: unknown, context: unknown, known: readonly st
   const c = own
     ? { ...(context as object), resource: own.product, resourceVersion: own.version }
     : context;
-  return stampContext(events, c)
-    .map((event) => event as DiagEvent)
-    .filter((e) => e.event !== "tlib.environment_reported" || hardwareAllowed(resource))
-    .filter((e) => e.event !== "tlib.usage_reported")
-    .map((e) => (typeof e.stack === "string" ? { ...e, stack: scrubReport(e.stack, known) } : e));
+  return (
+    stampContext(events, c)
+      .map((event) => event as DiagEvent)
+      // Only known events from a client, never the server's own usage row. Scripts built against an
+      // older collector still send a player hardware row, which stops here.
+      .filter((e) => DIAG_EVENTS.includes(e.event) && e.event !== "tlib.usage_reported")
+      .map((e) => (typeof e.stack === "string" ? { ...e, stack: scrubReport(e.stack, known) } : e))
+  );
 }
 
 /**
@@ -178,7 +181,6 @@ export function installTelemetry(): void {
         product,
         version: versionSlug(d.version),
         enabled: d.enabled === true,
-        hardware: d.hardware === true,
         features: Array.isArray(d.features)
           ? d.features.filter((f): f is string => typeof f === "string").sort()
           : [],
@@ -269,10 +271,7 @@ export function installTelemetry(): void {
     try {
       const c = resolve(slug(resource, DIMENSION_CAPS.resource));
       const resources = Object.fromEntries(
-        [...declarations().keys()].map((key) => [
-          key,
-          { enabled: resolve(key).enabled, hardware: hardwareAllowed(key) },
-        ])
+        [...declarations().keys()].map((key) => [key, { enabled: resolve(key).enabled }])
       );
       return JSON.stringify({
         ...c,

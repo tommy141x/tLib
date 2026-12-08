@@ -24,7 +24,6 @@
 import { fetchNui, isNUI, onNuiEvent } from "../nui";
 import { registerAmbientTimers } from "./ambient";
 import { describeError, type ErrorContext } from "./error-report";
-import { environmentRow, readHardware } from "./hardware";
 import {
   compact,
   crashKindFor,
@@ -137,16 +136,11 @@ export function installDiagnostics(opts: InstallOptions): Diagnostics {
   };
 
   let enabled = false;
-  // The player's hardware is a separate answer: nothing about their machine
-  // leaves the page unless the server owner turned that on.
-  let hardwareAllowed = false;
   let stopped = false;
   let dropped = 0;
   const events: DiagEvent[] = [];
   /** fingerprint -> epoch ms of the last report. Bounded by eviction below. */
   const lastSeen = new Map<string, number>();
-
-  const hardware = readHardware();
 
   function pushEvent(event: DiagEvent): void {
     events.push(event);
@@ -279,16 +273,6 @@ export function installDiagnostics(opts: InstallOptions): Diagnostics {
     onBanner: (line) => console.log(`[${opts.resource}] ${line}`),
   });
 
-  // The machine context, once per boot. Queued rather than sent: the install id is
-  // still empty here, and that dimension is what makes an install count possible.
-  const environment = environmentRow(hardware);
-  pushEvent({
-    event: "tlib.environment_reported",
-    at: Date.now(),
-    dimensions: compact({ ...environment.dimensions, surface }),
-    measures: environment.measures,
-  });
-
   const onError = (e: ErrorEvent) => {
     // `e.error` carries the stack; `e.message` alone, which is all a bare
     // `window.onerror` gets, has no fingerprint. Still better than dropping it.
@@ -321,9 +305,7 @@ export function installDiagnostics(opts: InstallOptions): Diagnostics {
     const taken = events.splice(0, events.length);
     const batch: DiagFlush = {
       context,
-      events: hardwareAllowed
-        ? taken
-        : taken.filter((e) => e.event !== "tlib.environment_reported"),
+      events: taken,
       dropped,
     };
     dropped = 0;
@@ -345,9 +327,7 @@ export function installDiagnostics(opts: InstallOptions): Diagnostics {
    * decide for itself, last writer wins.
    */
   const unsubscribeConsent = onNuiEvent<{ enabled?: unknown }>("tlib:diag:consent", (data) => {
-    const answer = data as { enabled?: unknown; hardware?: unknown } | undefined;
-    const next = answer?.enabled === true;
-    hardwareAllowed = next && answer?.hardware === true;
+    const next = data?.enabled === true;
     // Not via the returned handle — it does not exist yet on this line, and going
     // through a closure would make the subscription depend on construction order.
     enabled = next;

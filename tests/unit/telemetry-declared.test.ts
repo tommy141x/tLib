@@ -7,7 +7,6 @@ import {
   anyEnabled,
   type Declaration,
   declare,
-  hardwareAllowed,
   resetDeclarations,
   resolve,
 } from "../../server/lib/telemetry/consent";
@@ -47,7 +46,6 @@ const radio = (over: Partial<Declaration> = {}): Declaration => ({
   product: "tradio",
   version: "7.3",
   enabled: true,
-  hardware: false,
   features: ["p25", "911"],
   ...over,
 });
@@ -76,15 +74,6 @@ describe("who may send", () => {
     expect(resolve("radio").enabled).toBe(false);
     expect(resolve("tls").enabled).toBe(true);
   });
-
-  test("player hardware needs its own switch", () => {
-    declare("radio", radio());
-    expect(hardwareAllowed("radio")).toBe(false);
-    declare("radio", radio({ hardware: true }));
-    expect(hardwareAllowed("radio")).toBe(true);
-    convars.tlib_telemetry = "0";
-    expect(hardwareAllowed("radio")).toBe(false);
-  });
 });
 
 describe("a client batch", () => {
@@ -100,7 +89,7 @@ describe("a client batch", () => {
     },
   ];
 
-  test("carries the product, not the folder name, and no hardware or usage", () => {
+  test("carries the product, not the folder name, and drops usage and an old hardware row", () => {
     declare("adrp-radio", radio());
     const out = admitBatch(events, { resource: "adrp-radio" }, []) as Array<{
       event: string;

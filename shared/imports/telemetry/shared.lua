@@ -32,7 +32,6 @@ Telemetry.EVENT_ERROR = 'tlib.error_reported'
 Telemetry.EVENT_WARNING = 'tlib.warning_reported'
 Telemetry.EVENT_CRASH = 'tlib.crash_reported'
 Telemetry.EVENT_SLOW = 'tlib.slow_operation'
-Telemetry.EVENT_ENVIRONMENT = 'tlib.environment_reported'
 Telemetry.EVENT_USAGE = 'tlib.usage_reported' -- written by tLib's server only
 
 --- Dimension caps, tWeb's. A longer value is truncated here rather than there.
@@ -375,7 +374,7 @@ local declaration
 --- Server side, once at start: put this script's reports under its own config
 --- switch. Without a call a script reports only on a server that set
 --- `tlib_telemetry`.
----@param opts table  { product, name, enabled, hardware, features, configPath }
+---@param opts table  { product, name, enabled, features, configPath }
 ---   `enabled` is `Config.Telemetry` as written, so a missing key reads as on
 ---   and the startup notice can say the line is missing.
 function Telemetry.configure(opts)
@@ -391,7 +390,6 @@ function Telemetry.configure(opts)
         -- Config.Telemetry = 'false' cannot leave it on.
         enabled = opts.enabled == nil or opts.enabled == true,
         missing = opts.enabled == nil,
-        hardware = opts.hardware == true,
         features = features,
         configPath = opts.configPath or 'config.lua',
         version = type(GetResourceMetadata) == 'function'
@@ -552,12 +550,10 @@ if not isServer and type(RegisterNetEvent) == 'function' then
         local own = type(payload.resources) == 'table'
             and payload.resources[Telemetry.slug(resourceName(), Telemetry.CAP_RESOURCE)]
         if own then
-            consentCache = { enabled = own.enabled == true, hardware = own.hardware == true,
-                source = 'config', locked = true }
+            consentCache = { enabled = own.enabled == true, source = 'config', locked = true }
         else
             consentCache = {
                 enabled = payload.enabled == true,
-                hardware = payload.enabled == true,
                 source = payload.source or 'default',
                 locked = payload.locked == true,
             }

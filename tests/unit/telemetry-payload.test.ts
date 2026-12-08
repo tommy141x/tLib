@@ -22,9 +22,6 @@
  *     published FNV-1a 32-bit vectors (`0x811c9dc5`, `0xe40c292c`), so this is
  *     an oracle and not a snapshot of whatever the code happened to do, and
  *     `tests/lua/telemetry-core.lua` pins the SAME literals against Lua.
- *   • **The GPU normalisation**, whose input is MEASURED — the two strings below
- *     are verbatim what Chromium 103 answered in
- *     `scripts/probe-nui-hardware.ts`.
  */
 
 import { describe, expect, test } from "bun:test";
@@ -32,21 +29,14 @@ import {
   crashKindFor,
   DIAG_CRASH_KINDS,
   DIAG_EVENTS,
-  DIAG_GPU_VENDORS,
-  DIAG_OS,
-  DIAG_RAM_BUCKETS,
   DIMENSION_CAPS,
   DIMENSION_ID_PATTERN,
   FINGERPRINT_FRAMES,
   fnv1a,
-  gpuModelFor,
-  gpuVendorFor,
   MAX_EVENTS_PER_BATCH,
   MAX_QUEUED_EVENTS,
   normaliseStack,
-  osFor,
   pathSlug,
-  ramBucketFor,
   slug,
   stackHash,
   unsafeDimensions,
@@ -63,7 +53,6 @@ describe("the event names are tWeb's", () => {
       "tlib.warning_reported",
       "tlib.crash_reported",
       "tlib.slow_operation",
-      "tlib.environment_reported",
       "tlib.usage_reported",
     ]);
   });
@@ -324,96 +313,6 @@ describe("the enum mappings", () => {
     expect(crashKindFor("heap-growth")).toBe("unknown");
     expect(crashKindFor("dom-growth")).toBe("unknown");
   });
-
-  test("os", () => {
-    expect(osFor("Win32")).toBe("windows");
-    expect(osFor("Linux x86_64")).toBe("linux");
-    expect(osFor("MacIntel")).toBe("macos");
-    expect(osFor(undefined)).toBe("unknown");
-    for (const p of ["Win32", "Linux", "MacIntel", "", undefined, 42]) {
-      expect(DIAG_OS).toContain(osFor(p));
-    }
-  });
-
-  /**
-   * ONLY TWO OF THE FIVE RAM BUCKETS ARE REACHABLE, AND THAT IS MEASURED.
-   * The Device Memory API clamps its answer to 0.25–8 GiB in powers of two;
-   * `scripts/probe-nui-hardware.ts` read `8` on a 32 GB machine. So `8` carries
-   * NO information about which of `8_to_16`, `16_to_32`, `32_to_64` or `64_plus`
-   * is true, and answering one of them would be a wrong value on an axis
-   * somebody would then filter a dashboard by.
-   */
-  test("under 8 GB is reported, because that is the actionable case", () => {
-    for (const gb of [0.25, 0.5, 1, 2, 4]) expect(ramBucketFor(gb)).toBe("under_8");
-  });
-
-  test("⚠️ the clamp value 8 is `unknown`, NOT `8_to_16`", () => {
-    expect(ramBucketFor(8)).toBe("unknown");
-  });
-
-  test("an absent reading is unknown, and every answer is in the enum", () => {
-    for (const v of [undefined, null, Number.NaN, -1, 0, 8, 64]) {
-      expect(DIAG_RAM_BUCKETS).toContain(ramBucketFor(v));
-    }
-    expect(ramBucketFor(undefined)).toBe("unknown");
-  });
-});
-
-describe("the GPU split — measured inputs from Chromium 103", () => {
-  const REAL = "ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti Direct3D11 vs_5_0 ps_5_0, D3D11)";
-  const HEADLESS =
-    "ANGLE (Google, Vulkan 1.2.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)";
-
-  test("a real adapter yields a vendor enum and a model slug", () => {
-    expect(gpuVendorFor(REAL)).toBe("nvidia");
-    expect(gpuModelFor(REAL)).toBe("geforce-rtx-5070-ti");
-  });
-
-  test("⚠️ the model uses `-` and not `_`", () => {
-    /**
-     * tWeb's worked example is `geforce_rtx_4080`, and `_` IS NOT IN THE CHARSET
-     * it also specifies. The two disagree; `-` is legal under both readings, and
-     * the cost of guessing wrong is a refused event nobody hears about.
-     */
-    expect(gpuModelFor(REAL)).not.toContain("_");
-    expect(DIMENSION_ID_PATTERN.test(gpuModelFor(REAL))).toBe(true);
-  });
-
-  test("the vendor is not repeated in the model", () => {
-    // It has its own dimension; repeating it spends 6 of 48 characters saying
-    // what the row already says. Measured: the real string is `NVIDIA, NVIDIA …`.
-    expect(gpuModelFor(REAL).startsWith("nvidia")).toBe(false);
-  });
-
-  test("headless SwiftShader is legal, bounded, and not claimed as a vendor", () => {
-    const model = gpuModelFor(HEADLESS);
-    expect(DIMENSION_ID_PATTERN.test(model)).toBe(true);
-    expect(model.length).toBeLessThanOrEqual(DIMENSION_CAPS.gpuModel);
-    // A software renderer is not a GPU vendor.
-    expect(gpuVendorFor(HEADLESS)).toBe("other");
-  });
-
-  test("every vendor answer is in the enum", () => {
-    for (const s of [
-      REAL,
-      HEADLESS,
-      "AMD Radeon RX 7900",
-      "Intel Iris Xe",
-      "Apple M2 Pro",
-      "",
-      undefined,
-    ]) {
-      expect(DIAG_GPU_VENDORS).toContain(gpuVendorFor(s));
-    }
-    expect(gpuVendorFor("AMD Radeon RX 7900")).toBe("amd");
-    expect(gpuVendorFor("Intel(R) Iris(R) Xe")).toBe("intel");
-    expect(gpuVendorFor("Apple M2 Pro")).toBe("apple");
-  });
-
-  test("an absent GPU is '' and 'unknown', not a fabricated category", () => {
-    expect(gpuModelFor(undefined)).toBe("");
-    expect(gpuVendorFor(undefined)).toBe("unknown");
-  });
 });
 
 describe("unsafeDimensions — refuse locally rather than remotely", () => {
@@ -424,7 +323,7 @@ describe("unsafeDimensions — refuse locally rather than remotely", () => {
   });
 
   test("an EMPTY value is not unsafe — it is omitted", () => {
-    expect(unsafeDimensions({ gpuModel: "" })).toEqual([]);
+    expect(unsafeDimensions({ location: "" })).toEqual([]);
   });
 
   test("a message or a stack can never be a dimension", () => {
@@ -459,7 +358,6 @@ describe("caps", () => {
       operation: 64,
       location: 160,
       stackHash: 64,
-      gpuModel: 48,
     });
   });
 });

@@ -22,7 +22,6 @@ export const DIAG_EVENTS = [
   "tlib.warning_reported",
   "tlib.crash_reported",
   "tlib.slow_operation",
-  "tlib.environment_reported",
   "tlib.usage_reported",
 ] as const;
 
@@ -60,22 +59,6 @@ export const DIAG_CRASH_KINDS = [
 ] as const;
 export type DiagCrashKind = (typeof DIAG_CRASH_KINDS)[number];
 
-export const DIAG_OS = ["windows", "macos", "linux", "unknown"] as const;
-export type DiagOs = (typeof DIAG_OS)[number];
-
-export const DIAG_RAM_BUCKETS = [
-  "under_8",
-  "8_to_16",
-  "16_to_32",
-  "32_to_64",
-  "64_plus",
-  "unknown",
-] as const;
-export type DiagRamBucket = (typeof DIAG_RAM_BUCKETS)[number];
-
-export const DIAG_GPU_VENDORS = ["nvidia", "amd", "intel", "apple", "other", "unknown"] as const;
-export type DiagGpuVendor = (typeof DIAG_GPU_VENDORS)[number];
-
 /** How a `timed()` call came to be reported. NOT a dimension; it only gates sending. */
 export const DIAG_OUTLIER_KINDS = ["threshold", "p95"] as const;
 export type DiagOutlierKind = (typeof DIAG_OUTLIER_KINDS)[number];
@@ -90,7 +73,6 @@ export const DIMENSION_CAPS = {
   operation: 64,
   location: 160,
   stackHash: 64,
-  gpuModel: 48,
 } as const;
 
 /** Measure ranges. A value outside one is CLAMPED by the ingest, not refused. */
@@ -98,7 +80,6 @@ export const MEASURE_RANGES = {
   uptimeSeconds: [0, 604_800],
   durationMs: [0, 60_000],
   thresholdMs: [0, 60_000],
-  cpuCores: [0, 256],
 } as const;
 
 /** Analytics Engine's per-invocation ceiling. A platform fact, not a choice. */
@@ -124,8 +105,6 @@ export const MAX_STACK_CHARS_SENT = 4000;
 
 /**
  * tWeb's `DIMENSION_ID_PATTERN`, duplicated because no type can span two repos.
- * `_` is absent, contradicting tWeb's own `gpuModel` example, so that field is
- * emitted with `-` — legal under either reading.
  */
 export const DIMENSION_ID_PATTERN = /^[A-Za-z0-9._:-]+$/;
 
@@ -252,64 +231,9 @@ export function crashKindFor(verdict: string): DiagCrashKind {
   }
 }
 
-/** `navigator.platform` and friends, mapped onto tWeb's four. */
-export function osFor(platform: unknown): DiagOs {
-  const p = typeof platform === "string" ? platform.toLowerCase() : "";
-  if (p.includes("win")) return "windows";
-  if (p.includes("mac") || p.includes("darwin")) return "macos";
-  if (p.includes("linux") || p.includes("x11")) return "linux";
-  return "unknown";
-}
-
-/**
- * `navigator.deviceMemory` onto tWeb's five RAM buckets — only two are reachable.
- * The API clamps to 0.25–8 GiB in powers of two (measured: `8` on a 32 GB machine),
- * so anything at the clamp is `unknown`, not a wrong bucket that looks right.
- */
-export function ramBucketFor(deviceMemoryGb: unknown): DiagRamBucket {
-  if (typeof deviceMemoryGb !== "number" || !Number.isFinite(deviceMemoryGb)) return "unknown";
-  if (deviceMemoryGb > 0 && deviceMemoryGb < 8) return "under_8";
-  return "unknown";
-}
-
-/** A renderer string mapped onto tWeb's six GPU vendors. */
-export function gpuVendorFor(raw: unknown): DiagGpuVendor {
-  const s = typeof raw === "string" ? raw.toLowerCase() : "";
-  if (s === "") return "unknown";
-  if (s.includes("nvidia") || s.includes("geforce") || s.includes("quadro")) return "nvidia";
-  if (s.includes("amd") || s.includes("radeon") || s.includes("ati ")) return "amd";
-  if (s.includes("intel")) return "intel";
-  if (s.includes("apple")) return "apple";
-  return "other";
-}
-
-/**
- * A GPU string reduced to a model slug. Real `WEBGL_debug_renderer_info` output
- * carries spaces, parentheses and commas, so it cannot be a dimension value as it
- * stands; the ANGLE wrapper, the vendor and the shader-model tail are all noise.
- */
-export function gpuModelFor(raw: unknown): string {
-  if (typeof raw !== "string" || raw === "") return "";
-  const angle = /^ANGLE\s*\(([^,]+),\s*(.+?)(?:,\s*[^,]*)?\)\s*$/i.exec(raw.trim());
-  let text = raw;
-  if (angle) {
-    const vendor = (angle[1] ?? "").trim();
-    const model = (angle[2] ?? "").trim();
-    // The vendor is almost always repeated at the head of the model, so prefixing
-    // unconditionally would say it twice.
-    text = model.toLowerCase().startsWith(vendor.toLowerCase()) ? model : `${vendor} ${model}`;
-  }
-  // Direct3D/OpenGL shader-model tails: `Direct3D11 vs_5_0 ps_5_0`.
-  text = text.replace(/\s+Direct3D\d+(\s+\w+_\d+_\d+)*\s*$/i, "");
-  text = text.replace(/\s+\(?OpenGL[^)]*\)?\s*$/i, "");
-  // The vendor has its own dimension.
-  text = text.replace(/^\s*(nvidia|amd|ati|intel|apple)\s+/i, "");
-  return slug(text, DIMENSION_CAPS.gpuModel);
-}
-
 /**
  * The context every row carries. Built once and reused — it is identical for every
- * event from one VM, and re-deriving it is how a hardware read reaches a hot path.
+ * event from one VM, so it is not re-derived per event.
  *
  * There is no `tlibVersion`: tWeb declares no slot and the store is append-only, so
  * a collector bug is attributable to a resource version only.

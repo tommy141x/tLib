@@ -165,7 +165,6 @@ local names = {
     [T.EVENT_WARNING] = 'tlib.warning_reported',
     [T.EVENT_CRASH] = 'tlib.crash_reported',
     [T.EVENT_SLOW] = 'tlib.slow_operation',
-    [T.EVENT_ENVIRONMENT] = 'tlib.environment_reported',
 }
 for got, expected in pairs(names) do
     if got ~= expected then

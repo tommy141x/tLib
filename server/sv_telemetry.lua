@@ -124,7 +124,7 @@ Platform.export('tLib', 'DeclareTelemetry', function(resource, opts)
         return false
     end
     local before = declared[resource]
-    local answer = ('%s %s'):format(tostring(opts.enabled), tostring(opts.hardware))
+    local answer = tostring(opts.enabled)
     declared[resource] = answer
     local ok, taken = pcall(function() return exports['tLib']:DiagDeclare(resource, json.encode(opts)) end)
     if not ok or taken ~= true then return false end
@@ -233,8 +233,7 @@ RegisterCommand('tlib_telemetry_status', function(src)
     end
     local lines = {}
     for name, own in pairs(type(decoded.resources) == 'table' and decoded.resources or {}) do
-        lines[#lines + 1] = ('%s: %s%s'):format(name, own.enabled and 'on' or 'off',
-            own.hardware and ', with player hardware' or '')
+        lines[#lines + 1] = ('%s: %s'):format(name, own.enabled and 'on' or 'off')
     end
     -- Named "other scripts" because a bare "enabled: false" above "tradio: on" read as all off.
     lines[#lines + 1] = ('other scripts: %s (decided by %s%s)'):format(
