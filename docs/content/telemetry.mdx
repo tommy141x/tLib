@@ -52,11 +52,10 @@ is on and why.
 | Usage, once a day | script name and version, framework (ESX, QBCore, Qbox or none), which features are switched on, and the player count as a range such as `33-64` |
 
 A random ID made on your server goes with each report, so we can tell one server with a hundred errors
-from a hundred servers with one. It comes from nothing on your machine, and it is not the ID the
-marketplace uses, so reports can't be matched to your purchases or downloads. Delete `telemetryId`
-from tLib's `data.json` to get a new one.
+from a hundred servers with one. It is not the ID the marketplace uses, so reports can't be matched
+to your purchases or downloads. Delete `telemetryId` from tLib's `data.json` to get a new one.
 
-## What is never sent
+## What diagnostics never send
 
 - player identifiers or IP addresses
 - chat, radio audio, call text or records
@@ -87,16 +86,14 @@ send error reports.
 tLS, tRadar, tUnit, tDetector and tAFK send nothing unless you set `set tlib_telemetry 1`. With it on
 they send the same reports.
 
-<Callout type="warning">
-**What these switches don't control**
+## What these switches don't control
 
 Marketplace browse, installs and previews, community configs and the startup version check all run
 whatever you decide here, and each carries a random per-install id (`x-install-id`) so a single server
 can be rate-limited or blocked on its own.
 
-That id is generated on your own server from no input. It lives in tLib's `data.json`; deleting it
-mints a new one, which is not an opt-out, because the requests themselves are what the marketplace is
-made of.
+That id is random and lives in tLib's `data.json`. Deleting it only makes a new one. It doesn't stop
+the requests.
 
 Marketplace and community-config requests also carry an `X-FiveM-Server` id: a hash of your server's
 licence key, or of its hostname and project name if no key is set. The key itself never leaves your
@@ -109,7 +106,6 @@ reset a rate limit.
 - Publishing from tUnit sends the project name (or your hostname, if no project name is set), the publisher's player name and their Rockstar licence id.
 - Withdrawing a config hides it. We keep the record, for moderation, until you ask us to delete it ([privacy policy](/legal#privacy)).
 - tLib asks api.ipify.org for your server's public IP to build the address it gives players for its web and realtime listeners. Nothing from that lookup is sent to us. Setting `tlib_http_public_url` and `tlib_realtime_public_url` in `server.cfg` doesn't always stop it: tLib can still make the lookup while the server is starting.
-</Callout>
 
 ## Where to go next
 
