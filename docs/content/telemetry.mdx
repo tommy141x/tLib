@@ -49,7 +49,7 @@ is on and why.
 | Warning | a short code such as `config.bytes.ceiling`. No message text |
 | Crash | the kind of crash and how long the screen had been open |
 | Slow operation | which operation, how long it took and the limit it passed |
-| Usage, once a day | script name and version, framework (ESX, QBCore, Qbox or none), which features are switched on, and the player count as a range such as `33-64` |
+| Usage, once a day | script name and version, framework (ESX, QBCore, Qbox, ox_core, ND_Core or none), which features are switched on, and the player count as a range such as `33-64` |
 
 A random ID made on your server goes with each report, so we can tell one server with a hundred errors
 from a hundred servers with one. It is not the ID the marketplace uses, so reports can't be matched
@@ -83,7 +83,7 @@ send error reports.
 
 ## Scripts that don't report on their own
 
-tLS, tRadar, tUnit, tDetector and tAFK send nothing unless you set `set tlib_telemetry 1`. With it on
+Every other script of ours sends nothing unless you set `set tlib_telemetry 1`. With it on
 they send the error, warning, crash and slow operation reports, but no daily usage count.
 
 ## What these switches don't control
