@@ -6,9 +6,6 @@
  * adjust: the store is append-only and dimension position is the column. A value
  * outside an enum or charset refuses the event — loudly on tWeb's dashboard,
  * silently here — so everything validates before send.
- *
- * Full rationale, including why `surface` is not `senderKind`:
- * docs/internal/telemetry-wire-contract.md
  */
 
 import { scrubIdentifiers } from "./scrub";
@@ -113,8 +110,7 @@ export const DIMENSION_ID_PATTERN = /^[A-Za-z0-9._:-]+$/;
  *
  * It strips player identifiers FIRST: the ingest's charset admits `steam:` and
  * `discord:` ids verbatim, so a naive slugger launders one into a store that
- * cannot delete it. `""` rather than a placeholder, because an empty value is
- * omitted and an absent dimension is a state the ingest handles by design.
+ * cannot delete it. `""` and not a placeholder: the ingest omits an empty value.
  */
 export function slug(value: unknown, maxLength = 64): string {
   if (typeof value !== "string") return "";
@@ -232,8 +228,7 @@ export function crashKindFor(verdict: string): DiagCrashKind {
 }
 
 /**
- * The context every row carries. Built once and reused — it is identical for every
- * event from one VM, so it is not re-derived per event.
+ * The context every row carries, built once per VM.
  *
  * There is no `tlibVersion`: tWeb declares no slot and the store is append-only, so
  * a collector bug is attributable to a resource version only.
