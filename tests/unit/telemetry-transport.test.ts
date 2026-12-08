@@ -461,7 +461,9 @@ test("backoff distinguishes no response from an HTTP refusal", () => {
 
 describe("the real sender", () => {
   const send = (url: string) =>
-    new Promise<number>((resolve) => performPost(url, "{}", { Authorization: "Bearer k" }, resolve));
+    new Promise<number>((resolve) =>
+      performPost(url, "{}", { Authorization: "Bearer k" }, resolve)
+    );
 
   test("posts over a socket and answers with the status", async () => {
     const seen: string[] = [];
