@@ -118,7 +118,7 @@ reset a rate limit.
 - Publishing a config from tLS sends your server's project name, the publisher's player name and their Discord, Rockstar licence (`license` and `license2`), FiveM and Steam ids (whichever they have) to timmygstudios.com, so the listing has a name and moderators can act on abuse.
 - Publishing from tUnit sends the project name (or your hostname, if no project name is set), the publisher's player name and their Rockstar licence id.
 - Withdrawing a config hides it. We keep the record, for moderation, until you ask us to delete it ([privacy policy](/legal#privacy)).
-- tLib asks api.ipify.org for your server's public IP to build the address it gives players for its web and realtime listeners. Nothing from that lookup is sent to us; set `tlib_http_public_url` and `tlib_realtime_public_url` to skip it.
+- tLib asks api.ipify.org for your server's public IP to build the address it gives players for its web and realtime listeners. Nothing from that lookup is sent to us. Setting `tlib_http_public_url` and `tlib_realtime_public_url` makes tLib hand out those addresses instead, though it can still make the lookup while the server is starting.
 </Callout>
 
 ## Where to go next
