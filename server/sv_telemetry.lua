@@ -231,18 +231,17 @@ RegisterCommand('tlib_telemetry_status', function(src)
         log('telemetry status unavailable: unparseable answer', 4)
         return
     end
-    local lines = {
-        ('enabled: %s'):format(tostring(decoded.enabled)),
-        ('decided by: %s%s'):format(
-            tostring(decoded.source),
-            decoded.locked and (' (convar "' .. tostring(decoded.convarValue) .. '" — the stored switch is ignored)') or ''
-        ),
-    }
-    -- The two lines above are the answer for scripts without a switch of their own.
+    local lines = {}
     for name, own in pairs(type(decoded.resources) == 'table' and decoded.resources or {}) do
         lines[#lines + 1] = ('%s: %s%s'):format(name, own.enabled and 'on' or 'off',
             own.hardware and ', with player hardware' or '')
     end
+    -- Named "other scripts" because a bare "enabled: false" above "tradio: on" read as all off.
+    lines[#lines + 1] = ('other scripts: %s (decided by %s%s)'):format(
+        decoded.enabled and 'on' or 'off',
+        tostring(decoded.source),
+        decoded.locked and (' "' .. tostring(decoded.convarValue) .. '", the stored switch is ignored') or ''
+    )
     if type(decoded.queued) == 'table' then
         lines[#lines + 1] = ('queued: %s events'):format(tostring(decoded.queued.events))
     end
