@@ -36,6 +36,8 @@ const PRIVATE = [
   "internal",
   ".gitea",
   "scripts/deck-publish.ts",
+  // Reads .gitea/workflows, stripped above, and names private repos and commits.
+  "scripts/ci-gate.ts",
   "client/web/tests/export-badge.test.tsx",
   "client/web/tests/confirm-delete-unmount.test.tsx",
   "client/web/tests/harness.test.tsx",
