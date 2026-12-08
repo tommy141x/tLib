@@ -14,6 +14,8 @@ local clientEvents = {}      -- { event, target, value }
 local netHandlers = {}
 local resourceStartHandlers = {}
 local playerDroppedHandlers = {}
+local resourceStopHandlers = {}
+local esxFetches = 0
 local timers = {}
 local gameTime = 0
 
@@ -26,6 +28,7 @@ TriggerClientEvent = function(event, target, value)
 end
 AddEventHandler = function(name, fn)
     if name == 'onResourceStart' then resourceStartHandlers[#resourceStartHandlers + 1] = fn end
+    if name == 'onResourceStop' then resourceStopHandlers[#resourceStopHandlers + 1] = fn end
     if name == 'playerDropped' then playerDroppedHandlers[#playerDroppedHandlers + 1] = fn end
 end
 SetTimeout = function(ms, fn) timers[#timers + 1] = { ms = ms, fn = fn } end
@@ -92,6 +95,7 @@ exports = setmetatable({}, {
             },
             ['qb-core'] = { GetPlayer = function(_, src) return qbPlayer(src) end },
             es_extended = { getSharedObject = function()
+                esxFetches = esxFetches + 1
                 return { GetPlayerFromId = function(src) return esxPlayer(src) end }
             end },
             ND_Core = { getPlayer = function(_, src) return ndPlayer(src) end },
@@ -239,6 +243,9 @@ reset()
 resourceStates.es_extended = 'started'
 esxPlayer = function() return { job = { name = 'ambulance', grade = 5 } } end
 assert(access.jobs(7).ambulance == 5, 'ESX grade is a flat number on job.grade')
+assert(access.jobs(8) and esxFetches == 1, 'the ESX object is fetched once, not per lookup')
+for _, fn in ipairs(resourceStopHandlers) do fn('es_extended') end
+assert(access.jobs(7).ambulance == 5 and esxFetches == 2, 'a restarted es_extended is fetched again')
 
 reset()
 resourceStates.ND_Core = 'started'

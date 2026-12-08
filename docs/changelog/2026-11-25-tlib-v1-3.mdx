@@ -7,6 +7,9 @@ order: 90
 
 ## Fixes
 
+- **ESX servers: job checks no longer stall the server.** tLib copied the whole ESX object again
+  on every check, so tRadio's once-a-minute permission refresh could freeze the server for half a
+  second with about ten players on. Download 1.3 again to get it.
 - **A server up for about 25 days quietly stopped honouring permissions.** A permission could keep
   being granted after it was revoked. The same fault made a usable item read every later use as a
   duplicate and left a vehicle's tLib sounds muted until it emptied, each until the server was

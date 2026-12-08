@@ -15,6 +15,16 @@
 -- stricter minimum -- so a grade requirement on a gradeless framework denies
 -- rather than silently ignoring the number the owner wrote.
 
+-- getSharedObject copies the whole ESX object across the export boundary: about 24 ms
+-- a call in a profile of a live server, several per player per check. Fetched once, and
+-- dropped when es_extended stops because the copy's functions die with it.
+local esx
+if AddEventHandler then
+    AddEventHandler('onResourceStop', function(resource)
+        if resource == 'es_extended' then esx = nil end
+    end)
+end
+
 local frameworks = {
     {
         name = 'qbx_core',
@@ -66,8 +76,8 @@ local frameworks = {
     {
         name = 'es_extended',
         jobs = function(src)
-            local ESX = exports.es_extended:getSharedObject()
-            local player = ESX and ESX.GetPlayerFromId(src)
+            esx = esx or exports.es_extended:getSharedObject()
+            local player = esx and esx.GetPlayerFromId(src)
             if not player or not player.job or not player.job.name then return {} end
             -- ESX's grade is a FLAT number on the job, not a nested table like
             -- qb's. That divergence is the single most common source of wrong
