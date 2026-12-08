@@ -20,8 +20,15 @@
  *
  * Both functions read the flag from the command line themselves, so every product's
  * `bun run prod --in-place` works without its prod.ts handling it.
+ *
+ * A moved tag names bytes no customer has until the portal/GitHub file is swapped, and that
+ * swap deletes the live download before the upload. tDetector 2.1 once had no download for
+ * about a day because a swap stopped half way. So an in-place tag also writes
+ * `.scratch/portal-pending.json`, which stays until the swapped download has been checked.
  */
 
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { readBackVersions, throwIfMissed, toSemver, type VersionTarget } from "./version.ts";
 
 export type Git = (args: string[]) => { ok: boolean; out: string };
@@ -82,7 +89,8 @@ export async function assertReleasable(opts: {
   const { root, version, dev, git, inPlace = askedInPlace() } = opts;
 
   const head = git(["rev-parse", "--short=7", "HEAD"]);
-  const dirty = git(["status", "--porcelain", "--untracked-files=all"]);
+  // .scratch never ships, and the pending marker below lives there until the upload is checked.
+  const dirty = git(["status", "--porcelain", "--untracked-files=all", "--", ".", ":(exclude).scratch"]);
   if (!head.ok || !dirty.ok) {
     if (dev) return { version, commit: "unknown", dev, needsTag: false };
     throw new Error(
@@ -149,6 +157,23 @@ export function tagRelease(
     throw new Error(
       `The zip is built but tag ${tag} could not be created (${made.out || "git failed"}). ` +
         `Create it before uploading, or the next build will not know ${version} is taken.`
+    );
+  }
+  const top = inPlace ? git(["rev-parse", "--show-toplevel"]) : undefined;
+  if (top?.ok) {
+    const scratch = join(top.out, ".scratch");
+    mkdirSync(scratch, { recursive: true });
+    writeFileSync(
+      join(scratch, "portal-pending.json"),
+      `${JSON.stringify({
+        script: name,
+        version,
+        tag,
+        build: buildId,
+        zip: join(top.out, ".build", `${name}.zip`),
+        builtAt: new Date().toISOString(),
+        step: "built in place; live file not swapped yet",
+      })}\n`
     );
   }
   return tag;

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -121,6 +121,17 @@ describe("release gate", () => {
       expect(r.run("tag", "-l").split("\n")).toEqual([tag]);
       expect((await gate(r, "1.1")).needsTag).toBe(false);
     }
+  });
+
+  test("in place leaves an upload-owed marker that does not dirty the tree; a new tag leaves none", async () => {
+    const r = fixAfterTag("v1.1");
+    tagRelease(r.git, "tLib", "1.1", "newbuild", true);
+    const marker = join(r.root, ".scratch", "portal-pending.json");
+    expect(JSON.parse(readFileSync(marker, "utf8"))).toMatchObject({ script: "tLib", version: "1.1", build: "newbuild" });
+    expect((await gate(r, "1.1")).needsTag).toBe(false);
+    const fresh = repo("1.2");
+    tagRelease(fresh.git, "tLib", "1.2", "x", false);
+    expect(existsSync(join(fresh.root, ".scratch", "portal-pending.json"))).toBe(false);
   });
 
   test("in place still refuses a dirty tree and a bad version", async () => {
